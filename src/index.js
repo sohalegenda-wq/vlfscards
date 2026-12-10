@@ -57,6 +57,21 @@ const adminIds = (env) => (env.ADMIN_IDS || "").split(",").map(x => x.trim()).fi
 const isAdmin = (id, env) => adminIds(env).includes(String(id));
 const nameOf = (u) => [u.first_name, u.last_name].filter(Boolean).join(" ") || u.username || "Игрок";
 const send = (env, chat_id, text, extra = {}) => tg(env, "sendMessage", { chat_id, text, parse_mode: "HTML", ...extra });
+async function sendFinalPhoto(env,chatId){
+ const response=await fetch("https://raw.githubusercontent.com/sohalegenda-wq/vlfscards/b4dc105125c849af9327bac98c567d7cd92c6002/assets/final-photo.jpg.b64");
+ if(!response.ok)return send(env,chatId,"⚠️ Финальное фото временно недоступно.");
+ const encoded=(await response.text()).trim();
+ const bytes=Uint8Array.from(atob(encoded),ch=>ch.charCodeAt(0));
+ const form=new FormData();
+ form.append("chat_id",String(chatId));
+ form.append("photo",new Blob([bytes],{type:"image/jpeg"}),"vlfs-final.jpg");
+ form.append("caption","🎬 ФИНАЛЬНАЯ СЦЕНА\n\nОперация завершена. Новогодний мяч возвращён, а команда снова вместе.");
+ const result=await fetch(`${API}/bot${env.BOT_TOKEN}/sendPhoto`,{method:"POST",body:form});
+ const data=await result.json();
+ if(!data.ok)console.error("sendPhoto failed",data);
+ return data;
+}
+
 const kb = (inline_keyboard) => ({ inline_keyboard });
 
 async function ensureUser(user, env) {
@@ -427,7 +442,8 @@ async function holidayAction(env,chatId,uid,a){
   const done=await env.DB.prepare("UPDATE holiday_event SET completed=1,updated_at=? WHERE telegram_id=? AND completed=0 AND stage=4").bind(nyTime(),uid).run();
   if(!done.meta?.changes) return holidayEvent(env,chatId,uid);
   await env.DB.batch([env.DB.prepare("UPDATE users SET bonus_spins=bonus_spins+3 WHERE telegram_id=?").bind(uid),env.DB.prepare("INSERT INTO holiday_inventory (telegram_id,item_key,item_name,obtained_at) VALUES (?,?,?,?) ON CONFLICT(telegram_id,item_key) DO NOTHING").bind(uid,"winterball","Снежный след новогоднего мяча",nyTime())]);
-  return send(env,chatId,"🥅 <b>ГОЛ! БОЛУВОК СПАСАЕТ НОВЫЙ ГОД!</b>\n\n<b>Болувок:</b> «Голд Кросс, на фланг! Теперь обратно! Я открываюсь!»\n<b>Голд Кросс:</b> «Лови передачу!»\n\nБолувок получает мяч, уходит от защитника и отправляет его в ворота. Шарк оборачивается.\n\n<b>Шарк:</b> «НЕТ! МОЙ ПЛАН!»\n<b>Болувок:</b> «Праздник не украсть. Особенно у целой команды».\n\nНовогодний мяч снова у Stoke и Ararat. Игроки поднимают Болувока на руки.\n\n🎁 <b>НАГРАДА:</b>\n• 3 бесплатные крутки\n• Уникальный предмет «Снежный след»\n• Завершение первой главы\n\nНо возле ворот нашли ещё один след. Шарк действовал не один… <b>Продолжение следует.</b>",{reply_markup:inlineMenu()});
+  await send(env,chatId,"🥅 <b>ГОЛ! БОЛУВОК СПАСАЕТ НОВЫЙ ГОД!</b>\n\n<b>Болувок:</b> «Голд Кросс, на фланг! Теперь обратно! Я открываюсь!»\n<b>Голд Кросс:</b> «Лови передачу!»\n\nБолувок получает мяч, уходит от защитника и отправляет его в ворота. Шарк оборачивается.\n\n<b>Шарк:</b> «НЕТ! МОЙ ПЛАН!»\n<b>Болувок:</b> «Праздник не украсть. Особенно у целой команды».\n\nНовогодний мяч снова у Stoke и Ararat. Игроки поднимают Болувока на руки.\n\n🎁 <b>НАГРАДА:</b>\n• 3 бесплатные крутки\n• Уникальный предмет «Снежный след»\n• Завершение первой главы\n\nНо возле ворот нашли ещё один след. Шарк действовал не один… <b>Продолжение следует.</b>",{reply_markup:inlineMenu()});
+  return sendFinalPhoto(env,chatId);
  }
 }
 async function holidayClues(env,chatId,p){
