@@ -102,7 +102,8 @@ async function onMessage(m, env) {
   const chatId = m.chat.id;
   const userId = String(m.from.id);
   if (m.chat.type !== "private") {
-    if (lower === "распаковать") return openPack(m, env);
+    const groupTrigger = lower.replace(/[\\p{Extended_Pictographic}\\uFE0F\\u200D]/gu, "").trim();
+    if (groupTrigger === "распаковать") return openPack(m, env);
     return;
   }
   if (lower === "/id") return send(env, chatId, `Твой Telegram ID: <code>${userId}</code>`);
@@ -450,8 +451,8 @@ async function holidayEvent(env,chatId,uid){
   await env.DB.prepare("INSERT INTO holiday_event (telegram_id,stage,clue_mask,completed,updated_at) VALUES (?,0,0,0,?)").bind(uid,nyTime()).run();
   p={stage:0,clue_mask:0,completed:0};
  }
- if(p.completed) return send(env,chatId,"<b>ПХ Клуб VLFS</b>\\n\\nТы уже прошёл этот бардак. Награда у тебя. Бывшие из Stoke всё ещё выясняют, кто должен за мяч.");
- if(p.stage===0) return send(env,chatId,"<b>ПХ Клуб VLFS</b>\\n\\nПятница, 00:37. Двор за старой раздевалкой. Бывшие игроки Stoke опять собрались вместе.\\n\\n<b>Голд:</b> Кто забрал последний нормальный мяч?\\n<b>Шарк:</b> Ты сам его продал за шаурму.\\n<b>Кракен:</b> Не за шаурму. За две. Не обесценивай сделку.\\n<b>Голд:</b> Вы оба даже бутсы продадите, если шнурки развязались.\\n\\nУ лавки сидят двое бывших игроков. Один явно перебрал и громко доказывает, что он всё ещё капитан. Второй требует вернуть ему долг за такси. Вечер обещает быть длинным.\\n\\nНажми кнопку, чтобы влезть в этот цирк.",{reply_markup:kb([[{text:"Войти во двор",callback_data:"ph:start"}]])});
+ if(p.completed) return send(env,chatId,"<b>ПХ Клуб VLFS</b>\n\nТы уже прошёл этот бардак. Награда у тебя. Бывшие из Stoke всё ещё выясняют, кто должен за мяч.");
+ if(p.stage===0) return send(env,chatId,"<b>ПХ Клуб VLFS</b>\n\nПятница, 00:37. Двор за старой раздевалкой. Бывшие игроки Stoke опять собрались вместе.\n\n<b>Голд:</b> Кто забрал последний нормальный мяч?\n<b>Шарк:</b> Ты сам его продал за шаурму.\n<b>Кракен:</b> Не за шаурму. За две. Не обесценивай сделку.\n<b>Голд:</b> Вы оба даже бутсы продадите, если шнурки развязались.\n\nУ лавки сидят двое бывших игроков. Один явно перебрал и громко доказывает, что он всё ещё капитан. Второй требует вернуть ему долг за такси. Вечер обещает быть длинным.\n\nНажми кнопку, чтобы влезть в этот цирк.",{reply_markup:kb([[{text:"Войти во двор",callback_data:"ph:start"}]])});
  if(p.stage===1) return phChat(env,chatId,p);
  if(p.stage===2) return phFinalChoice(env,chatId);
  return send(env,chatId,"История уже началась.",{reply_markup:kb([[{text:"Продолжить",callback_data:"ph:continue"}]])});
@@ -482,24 +483,24 @@ async function holidayAction(env,chatId,uid,a){
   await env.DB.prepare("UPDATE holiday_event SET clue_mask=?,updated_at=? WHERE telegram_id=?").bind(mask,nyTime(),uid).run();
   if(mask===7){
    await env.DB.prepare("UPDATE holiday_event SET stage=2,updated_at=? WHERE telegram_id=?").bind(nyTime(),uid).run();
-   return send(env,chatId,lines[bit]+"\\n\\n<b>Голд:</b> Короче, капитанскую повязку потеряли, мяч продали, а теперь эти двое делят пустую бутылку как кубок Лиги чемпионов.\\n<b>Шарк:</b> Предлагаю матч. Кто проиграл, тот убирает двор.\\n<b>Кракен:</b> А если ничья?\\n<b>Голд:</b> Тогда убираете оба. Я не ваш отец.\\n\\nНужно решить, как закончить этот вечер.",{reply_markup:kb([[{text:"Выбрать ответ",callback_data:"ph:continue"}]])});
+   return send(env,chatId,lines[bit]+"\n\n<b>Голд:</b> Короче, капитанскую повязку потеряли, мяч продали, а теперь эти двое делят пустую бутылку как кубок Лиги чемпионов.\n<b>Шарк:</b> Предлагаю матч. Кто проиграл, тот убирает двор.\n<b>Кракен:</b> А если ничья?\n<b>Голд:</b> Тогда убираете оба. Я не ваш отец.\n\nНужно решить, как закончить этот вечер.",{reply_markup:kb([[{text:"Выбрать ответ",callback_data:"ph:continue"}]])});
   }
-  return send(env,chatId,lines[bit]+"\\n\\n<b>Голд:</b> Прочитай остальные сообщения. Тут каждый второй рассказывает свою версию, и ни одна не похожа на правду.",{reply_markup:kb([[{text:"Дальше",callback_data:"ph:continue"}]])});
+  return send(env,chatId,lines[bit]+"\n\n<b>Голд:</b> Прочитай остальные сообщения. Тут каждый второй рассказывает свою версию, и ни одна не похожа на правду.",{reply_markup:kb([[{text:"Дальше",callback_data:"ph:continue"}]])});
  }
  if(a.startsWith("choice:")){
   if(p.stage!==2)return holidayEvent(env,chatId,uid);
-  if(a!=="choice:match")return send(env,chatId,"<b>Шарк:</b> Ты сейчас серьёзно предлагаешь ещё сильнее разогнать этот спор?\\n<b>Кракен:</b> Он уже спорит с мусорным баком. Бак пока выигрывает.",{reply_markup:kb([[{text:"Раздать метлы и сыграть матч",callback_data:"ph:choice:match"}],[{text:"Орать друг на друга до утра",callback_data:"ph:choice:yell"}],[{text:"Назначить бутылку капитаном",callback_data:"ph:choice:bottle"}]])});
+  if(a!=="choice:match")return send(env,chatId,"<b>Шарк:</b> Ты сейчас серьёзно предлагаешь ещё сильнее разогнать этот спор?\n<b>Кракен:</b> Он уже спорит с мусорным баком. Бак пока выигрывает.",{reply_markup:kb([[{text:"Раздать метлы и сыграть матч",callback_data:"ph:choice:match"}],[{text:"Орать друг на друга до утра",callback_data:"ph:choice:yell"}],[{text:"Назначить бутылку капитаном",callback_data:"ph:choice:bottle"}]])});
   const done=await env.DB.prepare("UPDATE holiday_event SET completed=1,updated_at=? WHERE telegram_id=? AND completed=0 AND stage=2").bind(nyTime(),uid).run();
   if(!done.meta?.changes)return holidayEvent(env,chatId,uid);
   await env.DB.prepare("UPDATE users SET bonus_spins=bonus_spins+3 WHERE telegram_id=?").bind(uid).run();
-  return send(env,chatId,"<b>ПХ Клуб VLFS</b>\\n\\n<b>Голд:</b> Мячи на место, мусор в бак, и никто сегодня не капитан.\\n<b>Шарк:</b> А кто судит?\\n<b>Кракен:</b> Бак. Он тут самый адекватный.\\n<b>Голд:</b> Согласен. И он хотя бы не просит деньги на такси.\\n\\nБывшие Stoke наконец-то собрались на матч. Двор убран, спор закрыт, репутация клуба всё ещё лежит где-то под лавкой.\\n\\n<b>Награда:</b> 3 бонусные попытки.",{reply_markup:inlineMenu()});
+  return send(env,chatId,"<b>ПХ Клуб VLFS</b>\n\n<b>Голд:</b> Мячи на место, мусор в бак, и никто сегодня не капитан.\n<b>Шарк:</b> А кто судит?\n<b>Кракен:</b> Бак. Он тут самый адекватный.\n<b>Голд:</b> Согласен. И он хотя бы не просит деньги на такси.\n\nБывшие Stoke наконец-то собрались на матч. Двор убран, спор закрыт, репутация клуба всё ещё лежит где-то под лавкой.\n\n<b>Награда:</b> 3 бонусные попытки.",{reply_markup:inlineMenu()});
  }
 }
 
 async function phChat(env,chatId,p){
  const mask=p.clue_mask||0;
- return send(env,chatId,"<b>ПХ Клуб VLFS · общий чат</b>\\n\\n<b>Голд:</b> Кто-нибудь объяснит, почему бывший капитан спит на скамейке с табличкой «не беспокоить, идёт тактика»?\\n<b>Шарк:</b> Он готовится к матчу.\\n<b>Кракен:</b> Он готовится к матчу уже третий час.\\n\\nПрочитай три сообщения и выясни, что опять натворили бывшие Stoke.\\nНайдено: <b>"+[1,2,4].filter(x=>mask&x).length+"/3</b>.",{reply_markup:kb([[{text:(mask&1?"Голд · прочитано":"Сообщение Голда"),callback_data:"ph:line:1"}],[{text:(mask&2?"Шарк · прочитано":"Сообщение Шарка"),callback_data:"ph:line:2"}],[{text:(mask&4?"Кракен · прочитано":"Сообщение Кракена"),callback_data:"ph:line:4"}]])});
+ return send(env,chatId,"<b>ПХ Клуб VLFS · общий чат</b>\n\n<b>Голд:</b> Кто-нибудь объяснит, почему бывший капитан спит на скамейке с табличкой «не беспокоить, идёт тактика»?\n<b>Шарк:</b> Он готовится к матчу.\n<b>Кракен:</b> Он готовится к матчу уже третий час.\n\nПрочитай три сообщения и выясни, что опять натворили бывшие Stoke.\nНайдено: <b>"+[1,2,4].filter(x=>mask&x).length+"/3</b>.",{reply_markup:kb([[{text:(mask&1?"Голд · прочитано":"Сообщение Голда"),callback_data:"ph:line:1"}],[{text:(mask&2?"Шарк · прочитано":"Сообщение Шарка"),callback_data:"ph:line:2"}],[{text:(mask&4?"Кракен · прочитано":"Сообщение Кракена"),callback_data:"ph:line:4"}]])});
 }
 async function phFinalChoice(env,chatId){
- return send(env,chatId,"<b>ПХ Клуб VLFS · двор</b>\\n\\n<b>Голд:</b> У нас два варианта: или играем, или слушаем их спор до рассвета.\\n<b>Шарк:</b> Я за третий вариант.\\n<b>Кракен:</b> Его нет.\\n<b>Шарк:</b> Вот поэтому у вас и нет фантазии.\\n\\nЧто делать?",{reply_markup:kb([[{text:"Раздать метлы и сыграть матч",callback_data:"ph:choice:match"}],[{text:"Орать друг на друга до утра",callback_data:"ph:choice:yell"}],[{text:"Назначить бутылку капитаном",callback_data:"ph:choice:bottle"}]])});
+ return send(env,chatId,"<b>ПХ Клуб VLFS · двор</b>\n\n<b>Голд:</b> У нас два варианта: или играем, или слушаем их спор до рассвета.\n<b>Шарк:</b> Я за третий вариант.\n<b>Кракен:</b> Его нет.\n<b>Шарк:</b> Вот поэтому у вас и нет фантазии.\n\nЧто делать?",{reply_markup:kb([[{text:"Раздать метлы и сыграть матч",callback_data:"ph:choice:match"}],[{text:"Орать друг на друга до утра",callback_data:"ph:choice:yell"}],[{text:"Назначить бутылку капитаном",callback_data:"ph:choice:bottle"}]])});
 }
