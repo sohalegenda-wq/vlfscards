@@ -158,7 +158,7 @@ async function announce(m,env){
  const uid=String(m.from.id),chatId=m.chat.id;
  if(!isAdmin(uid,env)) return send(env,chatId,"Команда доступна только администраторам.");
  const raw=(m.text||"").trim();
- const match=raw.match(/^\\/announce(?:@[a-z0-9_]+)?\\s+(all|users|chats)\\s+([\\s\\S]+)$/i);
+ const match=raw.match(/^\/announce(?:@[a-z0-9_]+)?\s+(all|users|chats)\s+([\s\S]+)$/i);
  if(!match) return send(env,chatId,"Формат:\\n<code>/announce all Текст</code>\\n<code>/announce users Текст</code>\\n<code>/announce chats Текст</code>\\n\\nРассылка уйдёт всем сохранённым получателям. Личные сообщения дойдут только тем, кто уже запускал бота.");
  const target=match[1].toLowerCase(),body=match[2].trim();
  if(!body) return send(env,chatId,"Добавь текст объявления.");
