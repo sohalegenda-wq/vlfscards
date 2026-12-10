@@ -143,11 +143,12 @@ async function openPack(m, env) {
   const admin = isAdmin(uid, env);
   const user = await env.DB.prepare("SELECT last_open_at,bonus_spins FROM users WHERE telegram_id=?").bind(uid).first();
   let usedBonus = false;
-  if (!admin && (user?.bonus_spins || 0) > 0) {
+  const onCooldown = !admin && user?.last_open_at && now - user.last_open_at < HOUR;
+  if (onCooldown && (user?.bonus_spins || 0) > 0) {
     const bonus = await env.DB.prepare("UPDATE users SET bonus_spins=bonus_spins-1 WHERE telegram_id=? AND bonus_spins>0").bind(uid).run();
     usedBonus = Boolean(bonus.meta?.changes);
   }
-  if (!admin && !usedBonus && user?.last_open_at && now - user.last_open_at < HOUR) {
+  if (onCooldown && !usedBonus) {
     const left = HOUR - (now - user.last_open_at);
     const mins = Math.ceil(left / 60);
     return send(env, chatId, `⏳ Следующая попытка будет доступна через <b>${mins} мин.</b>`);
