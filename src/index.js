@@ -159,16 +159,14 @@ async function openPack(m, env) {
     env.DB.prepare("INSERT INTO open_log (telegram_id, chat_id, card_id, points_awarded, opened_at) VALUES (?, ?, ?, ?, ?)").bind(uid, String(chatId), picked.id, picked.points, now)
   ]);
   const current = await env.DB.prepare("SELECT points FROM users WHERE telegram_id=?").bind(uid).first();
-  const actualChance = Number(picked.chance) / total * 100;
-  const rarity = actualChance <= 3 ? "💎 Очень редкая" : actualChance <= 10 ? "⭐ Редкая" : "⚽ Обычная";
-  const caption = `💥 <b>Вам выпал: ${esc(picked.name)}!</b>\n\n📦 Коллекция: «${esc(picked.collection)}»\n${rarity}\n🏟 Клуб: ${esc(picked.club)}\n🎯 Позиция: ${esc(picked.position)}\n📊 Рейтинг: ${esc(picked.rating)}\n🎭 Внешность: ${esc(picked.appearance)}\n⭐ +${picked.points} очков (всего ${current.points})\n\n⏳ Следующая попытка через час!`;
+  const caption = `💥 <b>Вам выпал: ${esc(picked.name)}!</b>\n\n📦 Коллекция: «${esc(picked.collection)}»\n${rarity}\n🏟 Клуб: ${esc(picked.club)}\n🎯 Позиция: ${esc(picked.position)}\n🎭 Внешность: ${esc(picked.appearance)}\n⭐ +${picked.points} очков (всего ${current.points})\n\n⏳ Следующая попытка через час!`;
   return send(env, chatId, caption, { reply_markup: inlineMenu() });
 }
 
 async function collection(env, chatId, uid) {
   const rows = await env.DB.prepare("SELECT c.id,c.name,c.collection,c.club,c.position,c.rating,c.appearance,uc.quantity FROM user_cards uc JOIN cards c ON c.id=uc.card_id WHERE uc.telegram_id=? ORDER BY c.name").bind(uid).all();
   if (!rows.results?.length) return send(env, chatId, "📚 Твоя коллекция пока пуста. Напиши «Распаковать», чтобы получить первую карточку.");
-  const lines = rows.results.map(c => `<b>#${c.id} ${esc(c.name)}</b> ×${c.quantity}\n🏟 ${esc(c.club)} · ${esc(c.position)} · ${c.rating}\n📦 ${esc(c.collection)}`);
+  const lines = rows.results.map(c => `<b>#${c.id} ${esc(c.name)}</b> ×${c.quantity}\n🏟 ${esc(c.club)} · ${esc(c.position)}\n📦 ${esc(c.collection)}`);
   return send(env, chatId, `📚 <b>Твоя коллекция</b>\n\n${lines.join("\n\n")}`);
 }
 async function stats(env, chatId, uid) {
