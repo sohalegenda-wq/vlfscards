@@ -102,7 +102,7 @@ async function onMessage(m, env) {
   if (lower.startsWith("/buy")) return buyListing(m, env);
   if (lower.startsWith("/admin")) {
     if (!isAdmin(userId, env)) return send(env, chatId, "У тебя нет доступа к администрированию.");
-    return send(env, chatId, "<b>Администрирование VLFS - Cards</b>\n/addcard Имя|Клуб|Позиция|Рейтинг|Внешность|Шанс|Коллекция|Очки\n/cards — список карточек\n/setchance ID ШАНС\n/give ID USER_ID\n/requests — новые заявки");
+    return send(env, chatId, "<b>Администрирование VLFS - Cards</b>\n/addcard Имя|Клуб|Позиция|Внешность|Шанс|Коллекция|Очки\n/cards — список карточек\n/setchance ID ШАНС\n/give ID USER_ID\n/requests — новые заявки");
   }
   if (lower.startsWith("/addcard ")) return addCard(m, env);
   if (lower === "/cards") return listCards(m, env);
@@ -166,7 +166,7 @@ async function openPack(m, env) {
 }
 
 async function collection(env, chatId, uid) {
-  const rows = await env.DB.prepare("SELECT c.id,c.name,c.collection,c.club,c.position,c.rating,c.appearance,uc.quantity FROM user_cards uc JOIN cards c ON c.id=uc.card_id WHERE uc.telegram_id=? ORDER BY c.rating DESC,c.name").bind(uid).all();
+  const rows = await env.DB.prepare("SELECT c.id,c.name,c.collection,c.club,c.position,c.rating,c.appearance,uc.quantity FROM user_cards uc JOIN cards c ON c.id=uc.card_id WHERE uc.telegram_id=? ORDER BY c.name").bind(uid).all();
   if (!rows.results?.length) return send(env, chatId, "📚 Твоя коллекция пока пуста. Напиши «Распаковать», чтобы получить первую карточку.");
   const lines = rows.results.map(c => `<b>#${c.id} ${esc(c.name)}</b> ×${c.quantity}\n🏟 ${esc(c.club)} · ${esc(c.position)} · ${c.rating}\n📦 ${esc(c.collection)}`);
   return send(env, chatId, `📚 <b>Твоя коллекция</b>\n\n${lines.join("\n\n")}`);
@@ -227,10 +227,10 @@ async function adminOnly(m, env) {
 async function addCard(m, env) {
   if (!await adminOnly(m,env)) return;
   const raw=(m.text||"").slice(9).trim(), p=raw.split("|").map(x=>x.trim());
-  if (p.length<8) return send(env,m.chat.id,"Формат:\n<code>/addcard Имя|Клуб|Позиция|Рейтинг|Внешность|Шанс|Коллекция|Очки</code>");
-  const [name,club,position,rating,appearance,chance,collection,points]=p;
+  if (p.length<7) return send(env,m.chat.id,"Формат:\n<code>/addcard Имя|Клуб|Позиция|Внешность|Шанс|Коллекция|Очки</code>");
+  const [name,club,position,appearance,chance,collection,points]=p;
   const r=await env.DB.prepare("INSERT INTO cards (name,club,position,rating,appearance,chance,collection,points) VALUES (?,?,?,?,?,?,?,?)")
-    .bind(name,club,position,Number(rating)||0,appearance,Math.max(0.01,Number(chance)||1),collection,Math.max(0,Number(points)||0)).run();
+    .bind(name,club,position,0,appearance,Math.max(0.01,Number(chance)||1),collection,Math.max(0,Number(points)||0)).run();
   return send(env,m.chat.id,`Карточка «${esc(name)}» добавлена. ID: ${r.meta.last_row_id}`);
 }
 async function listCards(m,env) {
