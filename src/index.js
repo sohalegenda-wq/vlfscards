@@ -331,7 +331,8 @@ async function closeRequest(m,env){
  if(!await adminOnly(m,env))return;const id=Number((m.text||"").trim().split(/\\s+/)[1]);if(!Number.isInteger(id))return send(env,m.chat.id,"Формат: <code>/requestdone ID</code>");
  const r=await env.DB.prepare("UPDATE requests SET status='done' WHERE id=? AND status='new'").bind(id).run();return send(env,m.chat.id,r.meta?.changes?"Заявка закрыта.":"Новая заявка не найдена.");
 }
-\nasync function startPenalty(m, env) {
+
+async function startPenalty(m, env) {
   const uid = String(m.from.id), chatId = m.chat.id, now = Math.floor(Date.now()/1000);
   const user = await env.DB.prepare("SELECT penalty_last_at FROM users WHERE telegram_id=?").bind(uid).first();
   if (user?.penalty_last_at && now-user.penalty_last_at < HOUR) {
