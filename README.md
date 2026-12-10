@@ -3,29 +3,41 @@
 Telegram collectible football-card bot: [@vlfscardsbot](https://t.me/vlfscardsbot)
 
 ## Stack
-- Cloudflare Workers (Telegram webhook)
-- Cloudflare D1 (users, cards, collections, market, requests)
-- GitHub
+- Cloudflare Workers: Telegram webhook
+- Cloudflare D1: users, cards, collections, market, requests
+- GitHub: source code
+
+## Live infrastructure
+- Worker: `vlfs-cards`
+- Worker URL: https://vlfs-cards.damal-mas123456789.workers.dev
+- Webhook route: `/webhook`
+- D1 database: `vlfs-cards`
 
 ## Features
-- Pack opening with a per-user 1-hour cooldown (shared between private chats and groups)
-- Weighted card drops
+- Free pack opening with a per-user 1-hour cooldown shared across private chats and groups
+- Weighted card drops; displayed odds are normalized across active cards
 - Personal collection and statistics
 - Virtual-points leaderboard
-- Player-to-player market using in-bot points only
+- Player-to-player market using earned in-bot points only
 - Admin commands for card management and manual grants
-- Group text trigger: "Распаковать"
+- Group text trigger: "Распаковать" (requires Group Privacy to be disabled in BotFather); `/pack` works with privacy enabled
 
-## Setup
-1. Set Worker secrets:
-   - `BOT_TOKEN`: token from BotFather
-   - `WEBHOOK_SECRET`: random secret string (optional but recommended)
-   - `ADMIN_IDS`: comma-separated Telegram numeric user IDs
-2. Deploy the Worker named `vlfs-cards`.
-3. Set Telegram webhook to `https://vlfs-cards.<your-subdomain>.workers.dev/webhook` and pass the same webhook secret.
-4. In BotFather, disable Group Privacy if ordinary group messages like "Распаковать" should trigger the bot. Slash commands such as `/pack` work with privacy enabled.
-5. Add player cards with:
-   `/addcard Имя|Клуб|Позиция|Рейтинг|Внешность|Шанс|Коллекция|Очки`
+## One-time setup
+1. In Cloudflare Dashboard open Workers & Pages → `vlfs-cards` → Settings → Variables and Secrets.
+2. Add `BOT_TOKEN` as a Secret using the token from BotFather. Do not put it in GitHub or public chat.
+3. Open the private setup URL supplied by the project owner once. It registers Telegram's webhook and configures the webhook secret.
+4. Open the bot and send `/start`, then `/id` to get your numeric Telegram ID.
+5. In the same Cloudflare Worker settings, add `ADMIN_IDS` as a Secret with your numeric ID. Multiple admins can be comma-separated.
+6. Send `/admin` to the bot.
+
+## Add player cards
+Use:
+`/addcard Имя|Клуб|Позиция|Рейтинг|Внешность|Шанс|Коллекция|Очки`
+
+Example:
+`/addcard Скальвини|Бирмингем|Защитник|80|Пасо|10|Welcome to VLFS|10`
+
+The chance field is a relative weight. The actual displayed percentage is calculated against the total weight of all active cards.
 
 ## Commands
 - `/start` — menu
@@ -34,10 +46,11 @@ Telegram collectible football-card bot: [@vlfscardsbot](https://t.me/vlfscardsbo
 - `/market` — market
 - `/stats` — statistics
 - `/top` — leaderboard
-- `/sell CARD_ID PRICE` — list a duplicate card on the market
-- `/buy LISTING_ID` — buy a listing with points
+- `/id` — show your Telegram numeric ID
+- `/sell CARD_ID PRICE` — list a card on the market
+- `/buy LISTING_ID` — buy a listing with earned points
 - `/request TEXT` — send a request
 - `/admin` — admin help
 - `/addcard`, `/cards`, `/setchance`, `/give`, `/requests` — admin tools
 
-No real-money purchases, cash-out, or external-value trading are implemented.
+No real-money purchases, cash-out, betting, or external-value trading are implemented.
