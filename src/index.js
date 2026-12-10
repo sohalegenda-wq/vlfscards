@@ -104,10 +104,17 @@ async function onMessage(m, env) {
   }
   if (lower.startsWith("/sell")) return sellCard(m, env);
   if (lower.startsWith("/buy")) return buyListing(m, env);
-  if (lower.startsWith("/admin")) {
+  if (lower === "/admin") {
     if (!isAdmin(userId, env)) return send(env, chatId, "У тебя нет доступа к администрированию.");
-    return send(env, chatId, "<b>Администрирование VLFS - Cards</b>\n/addcard Имя|Клуб|Позиция|Внешность|Шанс|Коллекция|Очки\n/cards — список карточек\n/setchance ID ШАНС\n/give ID USER_ID\n/requests — новые заявки");
+    return send(env, chatId, "<b>🛠 ПАНЕЛЬ АДМИНИСТРАТОРА</b>\\n\\n/adminstats — статистика бота\\n/eventstats — прогресс ивента\\n/requests — заявки\\n\\n<b>Карточки</b>\\n/addcard Имя|Клуб|Позиция|Внешность|Шанс|Коллекция|Очки\\n/cards — список\\n/setchance ID ШАНС\\n/togglecard ID — вкл/выкл\\n/give ID USER_ID\\n\\n<b>Игроки</b>\\n/points USER_ID ЧИСЛО — установить очки\\n/bonus USER_ID ЧИСЛО — установить бонусы\\n\\n<b>Ивент</b>\\n/eventreset all — сбросить у всех\\n/eventreset USER_ID — сбросить одного\\n/requestdone ID — закрыть заявку", {reply_markup:kb([[{text:"📊 Статистика",callback_data:"adm:stats"},{text:"🎄 Ивент",callback_data:"adm:event"}],[{text:"📝 Заявки",callback_data:"adm:requests"}]])});
   }
+  if (lower === "/adminstats") return adminStats(m,env);
+  if (lower === "/eventstats") return eventStats(m,env);
+  if (lower.startsWith("/eventreset ")) return resetEvent(m,env);
+  if (lower.startsWith("/togglecard ")) return toggleCard(m,env);
+  if (lower.startsWith("/points ")) return setUserPoints(m,env);
+  if (lower.startsWith("/bonus ")) return setUserBonus(m,env);
+  if (lower.startsWith("/requestdone ")) return closeRequest(m,env);
   if (lower.startsWith("/addcard ")) return addCard(m, env);
   if (lower === "/cards") return listCards(m, env);
   if (lower.startsWith("/setchance ")) return setChance(m, env);
@@ -129,6 +136,13 @@ async function onCallback(q, env) {
   await ensureUser(q.from, env);
   await tg(env, "answerCallbackQuery", { callback_query_id: q.id });
   const fake = { chat: msg.chat, from: q.from, message_id: msg.message_id };
+  if (data.startsWith("adm:")) {
+    if (!isAdmin(q.from.id,env)) return send(env,msg.chat.id,"Нет доступа.");
+    const a=data.slice(4);
+    if(a==="stats") return adminStats(fake,env);
+    if(a==="event") return eventStats(fake,env);
+    if(a==="requests") return listRequests(fake,env);
+  }
   if (data === "open") return openPack(fake, env);
   if (data === "penalty") return startPenalty(fake, env);
   if (data.startsWith("ny:")) return holidayAction(env, msg.chat.id, String(q.from.id), data.slice(3));
@@ -276,7 +290,48 @@ async function listRequests(m,env) {
   return send(env,m.chat.id,r.results.map(x=>`#${x.id} · user ${x.telegram_id}\n${esc(x.message)}`).join("\n\n")||"Новых заявок нет.");
 }
 
-async function startPenalty(m, env) {
+
+async function adminStats(m,env){
+ if(!await adminOnly(m,env))return;
+ const [u,c,l,r,t]=await Promise.all([env.DB.prepare("SELECT COUNT(*) n FROM users").first(),env.DB.prepare("SELECT COUNT(*) n FROM cards WHERE active=1").first(),env.DB.prepare("SELECT COUNT(*) n FROM market_listings WHERE status='active'").first(),env.DB.prepare("SELECT COUNT(*) n FROM requests WHERE status='new'").first(),env.DB.prepare("SELECT COALESCE(SUM(packs_opened),0) packs,COALESCE(SUM(points),0) points FROM users").first()]);
+ return send(env,m.chat.id,`📊 <b>СТАТИСТИКА VLFS</b>\\n\\n👥 Игроков: <b>${u.n}</b>\\n🃏 Активных карточек: <b>${c.n}</b>\\n🎁 Открыто паков: <b>${t.packs}</b>\\n⭐ Очков суммарно: <b>${t.points}</b>\\n🛒 Активных лотов: <b>${l.n}</b>\\n📝 Новых заявок: <b>${r.n}</b>`);
+}
+async function eventStats(m,env){
+ if(!await adminOnly(m,env))return;
+ const s=await env.DB.prepare("SELECT COUNT(*) total,SUM(CASE WHEN completed=1 THEN 1 ELSE 0 END) completed,SUM(CASE WHEN stage>0 AND completed=0 THEN 1 ELSE 0 END) active FROM holiday_event").first();
+ const i=await env.DB.prepare("SELECT COUNT(*) n FROM holiday_inventory").first();
+ return send(env,m.chat.id,`🎄 <b>НОВОГОДНИЙ ИВЕНТ</b>\\n\\n👥 Начали: <b>${s.total||0}</b>\\n🏁 Завершили: <b>${s.completed||0}</b>\\n▶️ В процессе: <b>${s.active||0}</b>\\n🧩 Предметов: <b>${i.n||0}</b>`);
+}
+async function resetEvent(m,env){
+ if(!await adminOnly(m,env))return;
+ const id=(m.text||"").trim().split(/\\s+/)[1];
+ if(!id)return send(env,m.chat.id,"Формат: <code>/eventreset all</code> или <code>/eventreset USER_ID</code>");
+ if(id.toLowerCase()==="all"){await env.DB.batch([env.DB.prepare("DELETE FROM holiday_inventory"),env.DB.prepare("DELETE FROM holiday_event")]);return send(env,m.chat.id,"♻️ Прогресс ивента сброшен у всех. Все начнут с пролога при следующем запуске.");}
+ await env.DB.batch([env.DB.prepare("DELETE FROM holiday_inventory WHERE telegram_id=?").bind(id),env.DB.prepare("DELETE FROM holiday_event WHERE telegram_id=?").bind(id)]);
+ return send(env,m.chat.id,`♻️ Прогресс игрока <code>${esc(id)}</code> сброшен.`);
+}
+async function toggleCard(m,env){
+ if(!await adminOnly(m,env))return;
+ const id=Number((m.text||"").trim().split(/\\s+/)[1]);if(!Number.isInteger(id))return send(env,m.chat.id,"Формат: <code>/togglecard ID</code>");
+ const x=await env.DB.prepare("SELECT id,name,active FROM cards WHERE id=?").bind(id).first();if(!x)return send(env,m.chat.id,"Карточка не найдена.");
+ await env.DB.prepare("UPDATE cards SET active=? WHERE id=?").bind(x.active?0:1,id).run();
+ return send(env,m.chat.id,`Карточка «${esc(x.name)}» теперь ${x.active?"выключена":"включена"}.`);
+}
+async function setUserPoints(m,env){
+ if(!await adminOnly(m,env))return;const p=(m.text||"").trim().split(/\\s+/),id=p[1],n=Number(p[2]);
+ if(!id||!Number.isInteger(n)||n<0)return send(env,m.chat.id,"Формат: <code>/points USER_ID ЧИСЛО</code>");
+ const r=await env.DB.prepare("UPDATE users SET points=? WHERE telegram_id=?").bind(n,id).run();return send(env,m.chat.id,r.meta?.changes?`Очки игрока ${esc(id)}: <b>${n}</b>.`:"Игрок не найден.");
+}
+async function setUserBonus(m,env){
+ if(!await adminOnly(m,env))return;const p=(m.text||"").trim().split(/\\s+/),id=p[1],n=Number(p[2]);
+ if(!id||!Number.isInteger(n)||n<0)return send(env,m.chat.id,"Формат: <code>/bonus USER_ID ЧИСЛО</code>");
+ const r=await env.DB.prepare("UPDATE users SET bonus_spins=? WHERE telegram_id=?").bind(n,id).run();return send(env,m.chat.id,r.meta?.changes?`Бонусные крутки игрока ${esc(id)}: <b>${n}</b>.`:"Игрок не найден.");
+}
+async function closeRequest(m,env){
+ if(!await adminOnly(m,env))return;const id=Number((m.text||"").trim().split(/\\s+/)[1]);if(!Number.isInteger(id))return send(env,m.chat.id,"Формат: <code>/requestdone ID</code>");
+ const r=await env.DB.prepare("UPDATE requests SET status='done' WHERE id=? AND status='new'").bind(id).run();return send(env,m.chat.id,r.meta?.changes?"Заявка закрыта.":"Новая заявка не найдена.");
+}
+\nasync function startPenalty(m, env) {
   const uid = String(m.from.id), chatId = m.chat.id, now = Math.floor(Date.now()/1000);
   const user = await env.DB.prepare("SELECT penalty_last_at FROM users WHERE telegram_id=?").bind(uid).first();
   if (user?.penalty_last_at && now-user.penalty_last_at < HOUR) {
@@ -368,7 +423,8 @@ async function holidayAction(env,chatId,uid,a){
  if(a.startsWith("match:")){
   if(p.stage!==4)return holidayEvent(env,chatId,uid);
   if(a!=="match:pass")return send(env,chatId,"❌ Шарк перекрыл путь. Одиночная игра не сработала. Нужна командная комбинация: используй фланг и отдай пас Болувоку.",{reply_markup:kb([[{text:"Пас на Болувока через фланг",callback_data:"ny:match:pass"}],[{text:"Дальний удар",callback_data:"ny:match:shot"}],[{text:"Обвести всю защиту",callback_data:"ny:match:dribble"}]])});
-  await env.DB.prepare("UPDATE holiday_event SET completed=1,updated_at=? WHERE telegram_id=?").bind(nyTime(),uid).run();
+  const done=await env.DB.prepare("UPDATE holiday_event SET completed=1,updated_at=? WHERE telegram_id=? AND completed=0 AND stage=4").bind(nyTime(),uid).run();
+  if(!done.meta?.changes) return holidayEvent(env,chatId,uid);
   await env.DB.batch([env.DB.prepare("UPDATE users SET bonus_spins=bonus_spins+3 WHERE telegram_id=?").bind(uid),env.DB.prepare("INSERT INTO holiday_inventory (telegram_id,item_key,item_name,obtained_at) VALUES (?,?,?,?) ON CONFLICT(telegram_id,item_key) DO NOTHING").bind(uid,"winterball","Снежный след новогоднего мяча",nyTime())]);
   return send(env,chatId,"🥅 <b>ГОЛ! БОЛУВОК СПАСАЕТ НОВЫЙ ГОД!</b>\n\n<b>Болувок:</b> «Голд Кросс, на фланг! Теперь обратно! Я открываюсь!»\n<b>Голд Кросс:</b> «Лови передачу!»\n\nБолувок получает мяч, уходит от защитника и отправляет его в ворота. Шарк оборачивается.\n\n<b>Шарк:</b> «НЕТ! МОЙ ПЛАН!»\n<b>Болувок:</b> «Праздник не украсть. Особенно у целой команды».\n\nНовогодний мяч снова у Stoke и Ararat. Игроки поднимают Болувока на руки.\n\n🎁 <b>НАГРАДА:</b>\n• 3 бесплатные крутки\n• Уникальный предмет «Снежный след»\n• Завершение первой главы\n\nНо возле ворот нашли ещё один след. Шарк действовал не один… <b>Продолжение следует.</b>",{reply_markup:inlineMenu()});
  }
