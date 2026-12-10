@@ -319,7 +319,7 @@ async function eventStats(m,env){
 }
 async function resetEvent(m,env){
  if(!await adminOnly(m,env))return;
- const id=(m.text||"").trim().split(/\\s+/)[1];
+ const id=(m.text||"").trim().split(/\s+/)[1];
  if(!id)return send(env,m.chat.id,"Формат: <code>/eventreset all</code> или <code>/eventreset USER_ID</code>");
  if(id.toLowerCase()==="all"){await env.DB.batch([env.DB.prepare("DELETE FROM holiday_inventory"),env.DB.prepare("DELETE FROM holiday_event")]);return send(env,m.chat.id,"♻️ Прогресс ивента сброшен у всех. Все начнут с пролога при следующем запуске.");}
  await env.DB.batch([env.DB.prepare("DELETE FROM holiday_inventory WHERE telegram_id=?").bind(id),env.DB.prepare("DELETE FROM holiday_event WHERE telegram_id=?").bind(id)]);
@@ -327,23 +327,23 @@ async function resetEvent(m,env){
 }
 async function toggleCard(m,env){
  if(!await adminOnly(m,env))return;
- const id=Number((m.text||"").trim().split(/\\s+/)[1]);if(!Number.isInteger(id))return send(env,m.chat.id,"Формат: <code>/togglecard ID</code>");
+ const id=Number((m.text||"").trim().split(/\s+/)[1]);if(!Number.isInteger(id))return send(env,m.chat.id,"Формат: <code>/togglecard ID</code>");
  const x=await env.DB.prepare("SELECT id,name,active FROM cards WHERE id=?").bind(id).first();if(!x)return send(env,m.chat.id,"Карточка не найдена.");
  await env.DB.prepare("UPDATE cards SET active=? WHERE id=?").bind(x.active?0:1,id).run();
  return send(env,m.chat.id,`Карточка «${esc(x.name)}» теперь ${x.active?"выключена":"включена"}.`);
 }
 async function setUserPoints(m,env){
- if(!await adminOnly(m,env))return;const p=(m.text||"").trim().split(/\\s+/),id=p[1],n=Number(p[2]);
+ if(!await adminOnly(m,env))return;const p=(m.text||"").trim().split(/\s+/),id=p[1],n=Number(p[2]);
  if(!id||!Number.isInteger(n)||n<0)return send(env,m.chat.id,"Формат: <code>/points USER_ID ЧИСЛО</code>");
  const r=await env.DB.prepare("UPDATE users SET points=? WHERE telegram_id=?").bind(n,id).run();return send(env,m.chat.id,r.meta?.changes?`Очки игрока ${esc(id)}: <b>${n}</b>.`:"Игрок не найден.");
 }
 async function setUserBonus(m,env){
- if(!await adminOnly(m,env))return;const p=(m.text||"").trim().split(/\\s+/),id=p[1],n=Number(p[2]);
+ if(!await adminOnly(m,env))return;const p=(m.text||"").trim().split(/\s+/),id=p[1],n=Number(p[2]);
  if(!id||!Number.isInteger(n)||n<0)return send(env,m.chat.id,"Формат: <code>/bonus USER_ID ЧИСЛО</code>");
  const r=await env.DB.prepare("UPDATE users SET bonus_spins=? WHERE telegram_id=?").bind(n,id).run();return send(env,m.chat.id,r.meta?.changes?`Бонусные крутки игрока ${esc(id)}: <b>${n}</b>.`:"Игрок не найден.");
 }
 async function closeRequest(m,env){
- if(!await adminOnly(m,env))return;const id=Number((m.text||"").trim().split(/\\s+/)[1]);if(!Number.isInteger(id))return send(env,m.chat.id,"Формат: <code>/requestdone ID</code>");
+ if(!await adminOnly(m,env))return;const id=Number((m.text||"").trim().split(/\s+/)[1]);if(!Number.isInteger(id))return send(env,m.chat.id,"Формат: <code>/requestdone ID</code>");
  const r=await env.DB.prepare("UPDATE requests SET status='done' WHERE id=? AND status='new'").bind(id).run();return send(env,m.chat.id,r.meta?.changes?"Заявка закрыта.":"Новая заявка не найдена.");
 }
 
