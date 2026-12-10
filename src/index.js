@@ -102,7 +102,7 @@ async function onMessage(m, env) {
   const chatId = m.chat.id;
   const userId = String(m.from.id);
   if (lower === "/id") return send(env, chatId, `Твой Telegram ID: <code>${userId}</code>`);
-  if (lower === "/help") return send(env, chatId, "<b>VLFS Cards</b>\\n/pack — открыть пак\\n/penalty — серия пенальти\\n/event — новогодняя история\\n/collection — мои карточки\\n/market — рынок\\n/stats — статистика\\n/top — таблица игроков\\n/id — мой ID");
+  if (lower === "/help") return send(env, chatId, "<b>VLFS Cards</b>\\n/pack — открыть пак\\n/penalty — серия пенальти\\n/event — ПХ Клуб VLFS\\n/collection — мои карточки\\n/market — рынок\\n/stats — статистика\\n/top — таблица игроков\\n/id — мой ID");
   if (lower.startsWith("/start") || lower === "меню" || lower === "menu") {
     return send(env, chatId, `<b>VLFS Cards</b>\n\nЗдесь можно собирать карточки игроков, обмениваться ими и открывать паки.\n\nОдин бесплатный пак доступен каждый час.`, mainKeyboard());
   }
