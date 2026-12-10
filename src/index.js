@@ -107,7 +107,7 @@ async function onMessage(m, env) {
     return;
   }
   if (lower === "/id") return send(env, chatId, `Твой Telegram ID: <code>${userId}</code>`);
-  if (lower === "/help") return send(env, chatId, "<b>VLFS Cards</b>\\n/pack — открыть пак\\n/penalty — серия пенальти\\n/event — ПХ Клуб VLFS\\n/collection — мои карточки\\n/market — рынок\\n/stats — статистика\\n/top — таблица игроков\\n/id — мой ID");
+  if (lower === "/help") return send(env, chatId, "<b>VLFS Cards</b>\n/pack — открыть пак\n/penalty — серия пенальти\n/event — ПХ Клуб VLFS\n/collection — мои карточки\n/market — рынок\n/stats — статистика\n/top — таблица игроков\n/id — мой ID");
   if (lower.startsWith("/start") || lower === "меню" || lower === "menu") {
     return send(env, chatId, `<b>VLFS Cards</b>\n\nЗдесь можно собирать карточки игроков, обмениваться ими и открывать паки.\n\nОдин бесплатный пак доступен каждый час.`, mainKeyboard());
   }
@@ -133,8 +133,15 @@ async function onMessage(m, env) {
   if (lower.startsWith("/sell")) return sellCard(m, env);
   if (lower.startsWith("/buy")) return buyListing(m, env);
   if (lower === "/admin") {
-    if (!isAdmin(userId, env)) return send(env, chatId, "Команда доступна только администраторам.");
-    return send(env, chatId, "<b>АДМИНИСТРАТОР</b>\\n\\n<b>Рассылка</b>\\n/announce all Текст — всем пользователям и чатам\\n/announce users Текст — пользователям в личке\\n/announce chats Текст — группам\\n/broadcaststats — охват рассылки\\n\\n<b>Статистика и заявки</b>\\n/adminstats\\n/eventstats\\n/requests\\n/requestdone ID\\n\\n<b>Карточки</b>\\n/addcard Имя|Клуб|Позиция|Внешность|Шанс|Коллекция|Очки\\n/cards\\n/setchance ID ШАНС\\n/togglecard ID\\n/give ID USER_ID\\n\\n<b>Игроки</b>\\n/points USER_ID ЧИСЛО\\n/bonus USER_ID ЧИСЛО\\n\\n<b>Ивент</b>\\n/eventreset all\\n/eventreset USER_ID", {reply_markup:kb([[{text:"Статистика",callback_data:"adm:stats"},{text:"Ивент",callback_data:"adm:event"}],[{text:"Заявки",callback_data:"adm:requests"}]])});
+    if (!isAdmin(userId, env)) return send(env, chatId, "Нет доступа.");
+    return send(env, chatId,
+      "<b>Админ-панель</b>\n\n" +
+      "<b>Карточки</b>\n/addcard · /cards · /setchance · /togglecard · /give\n\n" +
+      "<b>Игроки</b>\n/points · /bonus · /eventreset\n\n" +
+      "<b>Заявки</b>\n/requests · /requestdone ID\n\n" +
+      "<b>Статистика</b>\n/adminstats · /eventstats · /broadcaststats\n\n" +
+      "<b>Рассылка</b>\n/announce all|users|chats Текст"
+    );
   }
   if (lower.startsWith("/announce")) return announce(m,env);
   if (lower === "/broadcaststats") return broadcastStats(m,env);
@@ -157,7 +164,7 @@ async function announce(m,env){
  if(!isAdmin(uid,env)) return send(env,chatId,"Команда доступна только администраторам.");
  const raw=(m.text||"").trim();
  const match=raw.match(/^\/announce(?:@[a-z0-9_]+)?\s+(all|users|chats)\s+([\s\S]+)$/i);
- if(!match) return send(env,chatId,"Формат:\\n<code>/announce all Текст</code>\\n<code>/announce users Текст</code>\\n<code>/announce chats Текст</code>\\n\\nРассылка уйдёт всем сохранённым получателям. Личные сообщения дойдут только тем, кто уже запускал бота.");
+ if(!match) return send(env,chatId,"Формат:\n<code>/announce all Текст</code>\n<code>/announce users Текст</code>\n<code>/announce chats Текст</code>\n\nРассылка уйдёт всем сохранённым получателям. Личные сообщения дойдут только тем, кто уже запускал бота.");
  const target=match[1].toLowerCase(),body=match[2].trim();
  if(!body) return send(env,chatId,"Добавь текст объявления.");
  if(body.length>3500) return send(env,chatId,"Слишком длинное объявление. Максимум 3500 символов.");
@@ -167,7 +174,7 @@ async function announce(m,env){
  if(!recipients.length)return send(env,chatId,"Получателей пока нет.");
  await send(env,chatId,"Рассылка запущена. Получателей: "+recipients.length+". Итог пришлю отдельным сообщением.");
  let sent=0,failed=0,blocked=0;
- const announcement="📢 <b>ОБЪЯВЛЕНИЕ VLFS</b>\\n\\n"+esc(body);
+ const announcement="📢 <b>ОБЪЯВЛЕНИЕ VLFS</b>\n\n"+esc(body);
  for(const id of recipients){
   try{
    const result=await tg(env,"sendMessage",{chat_id:id,text:announcement,parse_mode:"HTML",disable_web_page_preview:true});
@@ -183,13 +190,13 @@ async function announce(m,env){
   }catch(e){failed++;console.error("Broadcast recipient failed",id,e?.message||e);}
   await new Promise(resolve=>setTimeout(resolve,45));
  }
- return send(env,chatId,"Рассылка завершена.\\nДоставлено: <b>"+sent+"</b>\\nОшибок: <b>"+failed+"</b>\\nНедоступные получатели: <b>"+blocked+"</b>");
+ return send(env,chatId,"Рассылка завершена.\nДоставлено: <b>"+sent+"</b>\nОшибок: <b>"+failed+"</b>\nНедоступные получатели: <b>"+blocked+"</b>");
 }
 async function broadcastStats(m,env){
  if(!isAdmin(m.from.id,env))return send(env,m.chat.id,"Команда доступна только администраторам.");
  const u=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
  const c=await env.DB.prepare("SELECT COUNT(*) AS n FROM bot_chats WHERE active=1").first();
- return send(env,m.chat.id,"Получатели рассылки\\nПользователи: <b>"+(u?.n||0)+"</b>\\nЧаты: <b>"+(c?.n||0)+"</b>");
+ return send(env,m.chat.id,"Получатели рассылки\nПользователи: <b>"+(u?.n||0)+"</b>\nЧаты: <b>"+(c?.n||0)+"</b>");
 }
 
 async function onCallback(q, env) {
@@ -361,13 +368,13 @@ async function listRequests(m,env) {
 async function adminStats(m,env){
  if(!await adminOnly(m,env))return;
  const [u,c,l,r,t]=await Promise.all([env.DB.prepare("SELECT COUNT(*) n FROM users").first(),env.DB.prepare("SELECT COUNT(*) n FROM cards WHERE active=1").first(),env.DB.prepare("SELECT COUNT(*) n FROM market_listings WHERE status='active'").first(),env.DB.prepare("SELECT COUNT(*) n FROM requests WHERE status='new'").first(),env.DB.prepare("SELECT COALESCE(SUM(packs_opened),0) packs,COALESCE(SUM(points),0) points FROM users").first()]);
- return send(env,m.chat.id,`📊 <b>СТАТИСТИКА VLFS</b>\\n\\n👥 Игроков: <b>${u.n}</b>\\n🃏 Активных карточек: <b>${c.n}</b>\\n🎁 Открыто паков: <b>${t.packs}</b>\\n⭐ Очков суммарно: <b>${t.points}</b>\\n🛒 Активных лотов: <b>${l.n}</b>\\n📝 Новых заявок: <b>${r.n}</b>`);
+ return send(env,m.chat.id,`📊 <b>СТАТИСТИКА VLFS</b>\n\n👥 Игроков: <b>${u.n}</b>\n🃏 Активных карточек: <b>${c.n}</b>\n🎁 Открыто паков: <b>${t.packs}</b>\n⭐ Очков суммарно: <b>${t.points}</b>\n🛒 Активных лотов: <b>${l.n}</b>\n📝 Новых заявок: <b>${r.n}</b>`);
 }
 async function eventStats(m,env){
  if(!await adminOnly(m,env))return;
  const s=await env.DB.prepare("SELECT COUNT(*) total,SUM(CASE WHEN completed=1 THEN 1 ELSE 0 END) completed,SUM(CASE WHEN stage>0 AND completed=0 THEN 1 ELSE 0 END) active FROM holiday_event").first();
  const i=await env.DB.prepare("SELECT COUNT(*) n FROM holiday_inventory").first();
- return send(env,m.chat.id,`🎄 <b>НОВОГОДНИЙ ИВЕНТ</b>\\n\\n👥 Начали: <b>${s.total||0}</b>\\n🏁 Завершили: <b>${s.completed||0}</b>\\n▶️ В процессе: <b>${s.active||0}</b>\\n🧩 Предметов: <b>${i.n||0}</b>`);
+ return send(env,m.chat.id,`🎄 <b>НОВОГОДНИЙ ИВЕНТ</b>\n\n👥 Начали: <b>${s.total||0}</b>\n🏁 Завершили: <b>${s.completed||0}</b>\n▶️ В процессе: <b>${s.active||0}</b>\n🧩 Предметов: <b>${i.n||0}</b>`);
 }
 async function resetEvent(m,env){
  if(!await adminOnly(m,env))return;
