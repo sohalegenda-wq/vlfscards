@@ -134,20 +134,23 @@ async function onCallback(q, env) {
 
 async function openPack(m, env) {
   const uid = String(m.from.id), chatId = m.chat.id, now = Math.floor(Date.now() / 1000);
+  const admin = isAdmin(uid, env);
   const user = await env.DB.prepare("SELECT last_open_at FROM users WHERE telegram_id=?").bind(uid).first();
-  if (user?.last_open_at && now - user.last_open_at < HOUR) {
+  if (!admin && user?.last_open_at && now - user.last_open_at < HOUR) {
     const left = HOUR - (now - user.last_open_at);
     const mins = Math.ceil(left / 60);
     return send(env, chatId, `⏳ Следующая попытка будет доступна через <b>${mins} мин.</b>`);
   }
   const cards = await env.DB.prepare("SELECT * FROM cards WHERE active=1 AND chance>0").all();
   if (!cards.results?.length) return send(env, chatId, "Пока нет доступных карточек. Администратор ещё не добавил игроков.");
-  const claim = await env.DB.prepare("UPDATE users SET last_open_at=? WHERE telegram_id=? AND (last_open_at IS NULL OR last_open_at<=?)")
-    .bind(now, uid, now - HOUR).run();
-  if (!claim.meta?.changes) {
-    const latest = await env.DB.prepare("SELECT last_open_at FROM users WHERE telegram_id=?").bind(uid).first();
-    const left = HOUR - (now - (latest?.last_open_at || now));
-    return send(env, chatId, `⏳ Следующая попытка через ${Math.max(1, Math.ceil(left / 60))} мин.`);
+  if (!admin) {
+    const claim = await env.DB.prepare("UPDATE users SET last_open_at=? WHERE telegram_id=? AND (last_open_at IS NULL OR last_open_at<=?)")
+      .bind(now, uid, now - HOUR).run();
+    if (!claim.meta?.changes) {
+      const latest = await env.DB.prepare("SELECT last_open_at FROM users WHERE telegram_id=?").bind(uid).first();
+      const left = HOUR - (now - (latest?.last_open_at || now));
+      return send(env, chatId, `⏳ Следующая попытка через ${Math.max(1, Math.ceil(left / 60))} мин.`);
+    }
   }
   const pool = cards.results;
   const total = pool.reduce((s, c) => s + Number(c.chance), 0);
@@ -159,7 +162,7 @@ async function openPack(m, env) {
     env.DB.prepare("INSERT INTO open_log (telegram_id, chat_id, card_id, points_awarded, opened_at) VALUES (?, ?, ?, ?, ?)").bind(uid, String(chatId), picked.id, picked.points, now)
   ]);
   const current = await env.DB.prepare("SELECT points FROM users WHERE telegram_id=?").bind(uid).first();
-  const caption = `💥 <b>Вам выпал: ${esc(picked.name)}!</b>\n\n📦 Коллекция: «${esc(picked.collection)}»\n🏟 Клуб: ${esc(picked.club)}\n🎯 Позиция: ${esc(picked.position)}\n🎭 Внешность: ${esc(picked.appearance)}\n⭐ +${picked.points} очков (всего ${current.points})\n\n⏳ Следующая попытка через час!`;
+  const caption = `💥 <b>Вам выпал: ${esc(picked.name)}!</b>\n\n📦 Коллекция: «${esc(picked.collection)}»\n🏟 Клуб: ${esc(picked.club)}\n🎯 Позиция: ${esc(picked.position)}\n🎭 Внешность: ${esc(picked.appearance)}\n⭐ +${picked.points} очков (всего ${current.points})\n\n${admin ? "♾️ Для администратора паки доступны без ограничений!" : "⏳ Следующая попытка через час!"}`;
   return send(env, chatId, caption, { reply_markup: inlineMenu() });
 }
 
