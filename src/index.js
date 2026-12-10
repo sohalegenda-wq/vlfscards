@@ -159,7 +159,7 @@ async function openPack(m, env) {
     env.DB.prepare("INSERT INTO open_log (telegram_id, chat_id, card_id, points_awarded, opened_at) VALUES (?, ?, ?, ?, ?)").bind(uid, String(chatId), picked.id, picked.points, now)
   ]);
   const current = await env.DB.prepare("SELECT points FROM users WHERE telegram_id=?").bind(uid).first();
-  const caption = `💥 <b>Вам выпал: ${esc(picked.name)}!</b>\n\n📦 Коллекция: «${esc(picked.collection)}»\n${rarity}\n🏟 Клуб: ${esc(picked.club)}\n🎯 Позиция: ${esc(picked.position)}\n🎭 Внешность: ${esc(picked.appearance)}\n⭐ +${picked.points} очков (всего ${current.points})\n\n⏳ Следующая попытка через час!`;
+  const caption = `💥 <b>Вам выпал: ${esc(picked.name)}!</b>\n\n📦 Коллекция: «${esc(picked.collection)}»\n🏟 Клуб: ${esc(picked.club)}\n🎯 Позиция: ${esc(picked.position)}\n🎭 Внешность: ${esc(picked.appearance)}\n⭐ +${picked.points} очков (всего ${current.points})\n\n⏳ Следующая попытка через час!`;
   return send(env, chatId, caption, { reply_markup: inlineMenu() });
 }
 
