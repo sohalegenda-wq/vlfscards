@@ -134,14 +134,7 @@ async function onMessage(m, env) {
   if (lower.startsWith("/buy")) return buyListing(m, env);
   if (lower === "/admin") {
     if (!isAdmin(userId, env)) return send(env, chatId, "Нет доступа.");
-    return send(env, chatId,
-      "<b>Админ-панель</b>\n\n" +
-      "<b>Карточки</b>\n/addcard · /cards · /setchance · /togglecard · /give\n\n" +
-      "<b>Игроки</b>\n/points · /bonus · /eventreset\n\n" +
-      "<b>Заявки</b>\n/requests · /requestdone ID\n\n" +
-      "<b>Статистика</b>\n/adminstats · /eventstats · /broadcaststats\n\n" +
-      "<b>Рассылка</b>\n/announce all|users|chats Текст"
-    );
+    return adminMenu(env, chatId);
   }
   if (lower.startsWith("/announce")) return announce(m,env);
   if (lower === "/broadcaststats") return broadcastStats(m,env);
@@ -151,6 +144,7 @@ async function onMessage(m, env) {
   if (lower.startsWith("/togglecard ")) return toggleCard(m,env);
   if (lower.startsWith("/points ")) return setUserPoints(m,env);
   if (lower.startsWith("/bonus ")) return setUserBonus(m,env);
+  if (lower.startsWith("/bonusall")) return setAllBonus(m,env);
   if (lower.startsWith("/requestdone ")) return closeRequest(m,env);
   if (lower.startsWith("/addcard ")) return addCard(m, env);
   if (lower === "/cards") return listCards(m, env);
@@ -213,9 +207,15 @@ async function onCallback(q, env) {
   if (data.startsWith("adm:")) {
     if (!isAdmin(q.from.id,env)) return send(env,msg.chat.id,"Нет доступа.");
     const a=data.slice(4);
+    if(a==="home") return adminMenu(env,msg.chat.id);
+    if(a==="cards") return send(env,msg.chat.id,"<b>Карточки</b>\\n/addcard Имя|Клуб|Позиция|Внешность|Шанс|Коллекция|Очки\\n/cards\\n/setchance ID ШАНС\\n/togglecard ID\\n/give ID USER_ID",{reply_markup:adminBackKb()});
+    if(a==="players") return send(env,msg.chat.id,"<b>Игроки</b>\\n/points USER_ID ЧИСЛО\\n/bonus USER_ID ЧИСЛО\\n/eventreset USER_ID",{reply_markup:adminBackKb()});
+    if(a==="requests") return listRequests(fake,env);
     if(a==="stats") return adminStats(fake,env);
     if(a==="event") return eventStats(fake,env);
-    if(a==="requests") return listRequests(fake,env);
+    if(a==="broadcast") return send(env,msg.chat.id,"<b>Рассылка</b>\\n/announce all Текст\\n/announce users Текст\\n/announce chats Текст\\n/broadcaststats",{reply_markup:adminBackKb()});
+    if(a==="bonusmenu") return bonusAllMenu(env,msg.chat.id);
+    if(a.startsWith("bonusall:")) return grantAllBonus(env,msg.chat.id,Number(a.split(":")[1]));
   }
   if (data === "open") return openPack(fake, env);
   if (data === "penalty") return startPenalty(fake, env);
@@ -324,6 +324,37 @@ async function buyListing(m, env) {
   await env.DB.prepare("DELETE FROM user_cards WHERE telegram_id=? AND card_id=? AND quantity<=0").bind(l.seller_id,l.card_id).run();
   return send(env,chatId,"Покупка завершена. Карточка добавлена в твою коллекцию.");
 }
+function adminBackKb() {
+  return kb([[{text:"⬅️ Админ-панель",callback_data:"adm:home"}]]);
+}
+async function adminMenu(env,chatId) {
+  return send(env,chatId,"<b>Админ-панель VLFS</b>\\nВыбери раздел:",{reply_markup:kb([
+    [{text:"🃏 Карточки",callback_data:"adm:cards"},{text:"👥 Игроки",callback_data:"adm:players"}],
+    [{text:"🎟 Крутки всем",callback_data:"adm:bonusmenu"}],
+    [{text:"📝 Заявки",callback_data:"adm:requests"},{text:"📊 Статистика",callback_data:"adm:stats"}],
+    [{text:"🎄 Ивент",callback_data:"adm:event"},{text:"📢 Рассылка",callback_data:"adm:broadcast"}]
+  ])});
+}
+async function bonusAllMenu(env,chatId) {
+  return send(env,chatId,"<b>Выдать крутки всем игрокам</b>\\nВыбери количество:",{reply_markup:kb([
+    [{text:"+1",callback_data:"adm:bonusall:1"},{text:"+3",callback_data:"adm:bonusall:3"}],
+    [{text:"+5",callback_data:"adm:bonusall:5"},{text:"+10",callback_data:"adm:bonusall:10"}],
+    [{text:"⬅️ Назад",callback_data:"adm:home"}]
+  ])});
+}
+async function grantAllBonus(env,chatId,amount) {
+  if(!Number.isInteger(amount)||amount<1||amount>100)return send(env,chatId,"Некорректное количество.");
+  const r=await env.DB.prepare("UPDATE users SET bonus_spins=COALESCE(bonus_spins,0)+?").bind(amount).run();
+  const n=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
+  return send(env,chatId,"Готово. Выдано по <b>"+amount+"</b> круток всем игрокам.\\nИгроков: <b>"+(n?.n||0)+"</b>.",{reply_markup:adminBackKb()});
+}
+async function setAllBonus(m,env) {
+  if(!await adminOnly(m,env))return;
+  const amount=Number((m.text||"").trim().split(/\\s+/)[1]);
+  if(!Number.isInteger(amount)||amount<1||amount>100)return send(env,m.chat.id,"Формат: <code>/bonusall КОЛИЧЕСТВО</code> (1–100).");
+  return grantAllBonus(env,m.chat.id,amount);
+}
+
 async function adminOnly(m, env) {
   if (!isAdmin(m.from.id,env)) { await send(env,m.chat.id,"Нет доступа."); return false; }
   return true;
