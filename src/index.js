@@ -76,7 +76,7 @@ async function sendFinalPhoto(env,chatId){
  return data;
 }
 
-const kb = (inline_keyboard) => ({ inline_keyboard: inline_keyboard.map(row => row.map(button => ({ ...button, text: String(button.text || "").replace(/[\\p{Extended_Pictographic}\\uFE0F\\u200D]/gu, "").trim() }))) });
+const kb = (inline_keyboard) => ({ inline_keyboard: inline_keyboard.map(row => row.map(button => ({ ...button, text: String(button.text || "").replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, "").trim() }))) });
 
 async function ensureUser(user, env) {
   await env.DB.prepare("INSERT INTO users (telegram_id, username, first_name) VALUES (?, ?, ?) ON CONFLICT(telegram_id) DO UPDATE SET username=excluded.username, first_name=excluded.first_name")
@@ -102,7 +102,7 @@ async function onMessage(m, env) {
   const chatId = m.chat.id;
   const userId = String(m.from.id);
   if (m.chat.type !== "private") {
-    const groupTrigger = lower.replace(/[\\p{Extended_Pictographic}\\uFE0F\\u200D]/gu, "").trim();
+    const groupTrigger = lower.replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, "").trim();
     if (groupTrigger === "распаковать") return openPack(m, env);
     return;
   }
