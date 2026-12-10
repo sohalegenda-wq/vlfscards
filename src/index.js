@@ -16,6 +16,15 @@ export default {
     if (request.method === "GET" && url.pathname === "/") {
       return Response.json({ ok: true, service: "VLFS - Cards", bot: "@vlfscardsbot", database: Boolean(env.DB), tokenConfigured: Boolean(env.BOT_TOKEN) });
     }
+    if (request.method === "GET" && url.pathname === "/setup-webhook") {
+      if (!env.SETUP_KEY || url.searchParams.get("k") !== env.SETUP_KEY) return new Response("Forbidden", { status: 403 });
+      if (!env.BOT_TOKEN) return Response.json({ ok: false, error: "BOT_TOKEN secret is missing" }, { status: 503 });
+      const hook = await fetch(`${API}/bot${env.BOT_TOKEN}/setWebhook`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ url: `${url.origin}/webhook`, secret_token: env.WEBHOOK_SECRET, allowed_updates: ["message", "callback_query"] })
+      });
+      return Response.json(await hook.json());
+    }
     if (request.method !== "POST" || url.pathname !== "/webhook") return new Response("Not found", { status: 404 });
     if (!env.BOT_TOKEN || !env.DB) return new Response("Bot is not configured", { status: 503 });
     if (env.WEBHOOK_SECRET && request.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.WEBHOOK_SECRET) {
@@ -67,6 +76,8 @@ async function onMessage(m, env) {
   const lower = text.toLowerCase();
   const chatId = m.chat.id;
   const userId = String(m.from.id);
+  if (lower === "/id") return send(env, chatId, `Твой Telegram ID: <code>${userId}</code>`);
+  if (lower === "/help") return send(env, chatId, "<b>Команды VLFS - Cards</b>\\n/pack — распаковать\\n/collection — коллекция\\n/market — рынок\\n/stats — статистика\\n/top — топ\\n/id — мой Telegram ID");
   if (lower.startsWith("/start") || lower === "меню" || lower === "menu") {
     return send(env, chatId, `<b>VLFS - Cards</b>\n\nДобро пожаловать! Открывай паки, собирай футболистов VLFS и поднимайся в рейтинге коллекционеров.\n\nРаспаковка доступна раз в час. В группах напиши «Распаковать».`, mainKeyboard());
   }
@@ -148,7 +159,8 @@ async function openPack(m, env) {
     env.DB.prepare("INSERT INTO open_log (telegram_id, chat_id, card_id, points_awarded, opened_at) VALUES (?, ?, ?, ?, ?)").bind(uid, String(chatId), picked.id, picked.points, now)
   ]);
   const current = await env.DB.prepare("SELECT points FROM users WHERE telegram_id=?").bind(uid).first();
-  const rarity = Number(picked.chance) <= 3 ? "💎 Очень редкая" : Number(picked.chance) <= 10 ? "⭐ Редкая" : "⚽ Обычная";
+  const actualChance = Number(picked.chance) / total * 100;
+  const rarity = actualChance <= 3 ? "💎 Очень редкая" : actualChance <= 10 ? "⭐ Редкая" : "⚽ Обычная";
   const caption = `💥 <b>Вам выпал: ${esc(picked.name)}!</b>\n\n📦 Коллекция: «${esc(picked.collection)}»\n${rarity}\n🏟 Клуб: ${esc(picked.club)}\n🎯 Позиция: ${esc(picked.position)}\n📊 Рейтинг: ${esc(picked.rating)}\n🎭 Внешность: ${esc(picked.appearance)}\n⭐ +${picked.points} очков (всего ${current.points})\n\n⏳ Следующая попытка через час!`;
   return send(env, chatId, caption, { reply_markup: inlineMenu() });
 }
