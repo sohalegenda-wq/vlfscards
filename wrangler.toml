@@ -1,0 +1,8 @@
+name = "vlfs-cards"
+main = "src/index.js"
+compatibility_date = "2026-12-10"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "vlfs-cards"
+database_id = "cf8370c7-fbe7-4196-85aa-eaf6d88d608f"
