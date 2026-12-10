@@ -2,12 +2,12 @@ const API = "https://api.telegram.org";
 const HOUR = 60 * 60;
 const MENU = {
   keyboard: [
-    [{ text: "🎁 Распаковать" }],
-    [{ text: "⚽ Пенальти" }],
-    [{ text: "🎄 Новогодний ивент" }],
-    [{ text: "📚 Коллекция" }, { text: "🛒 Market" }],
-    [{ text: "📊 Моя статистика" }, { text: "🏆 Топ" }],
-    [{ text: "📝 Оставить заявку" }]
+    [{ text: "Распаковать" }],
+    [{ text: "Пенальти" }],
+    [{ text: "ПХ Клуб VLFS" }],
+    [{ text: "Коллекция" }, { text: "Market" }],
+    [{ text: "Моя статистика" }, { text: "Топ" }],
+    [{ text: "Оставить заявку" }]
   ],
   resize_keyboard: true
 };
@@ -76,7 +76,7 @@ async function sendFinalPhoto(env,chatId){
  return data;
 }
 
-const kb = (inline_keyboard) => ({ inline_keyboard });
+const kb = (inline_keyboard) => ({ inline_keyboard: inline_keyboard.map(row => row.map(button => ({ ...button, text: String(button.text || "").replace(/[\\p{Extended_Pictographic}\\uFE0F\\u200D]/gu, "").trim() }))) });
 
 async function ensureUser(user, env) {
   await env.DB.prepare("INSERT INTO users (telegram_id, username, first_name) VALUES (?, ?, ?) ON CONFLICT(telegram_id) DO UPDATE SET username=excluded.username, first_name=excluded.first_name")
@@ -108,7 +108,7 @@ async function onMessage(m, env) {
   }
   if (lower === "распаковать" || lower === "🎁 распаковать" || lower === "/pack" || lower.startsWith("/pack@")) return openPack(m, env);
   if (lower === "пенальти" || lower === "⚽ пенальти" || lower === "/penalty") return startPenalty(m, env);
-  if (lower === "🎄 новогодний ивент" || lower === "новогодний ивент" || lower === "/event" || lower === "/newyear") return holidayEvent(env, chatId, userId);
+  if (lower === "пх клуб vlfs" || lower === "/event" || lower === "/club") return holidayEvent(env, chatId, userId);
   if (lower === "📚 коллекция" || lower === "коллекция" || lower === "/collection") return collection(env, chatId, userId);
   if (lower === "🛒 market" || lower === "market" || lower === "/market") return market(env, chatId, userId);
   if (lower === "📊 моя статистика" || lower === "моя статистика" || lower === "/stats") return stats(env, chatId, userId);
@@ -210,7 +210,7 @@ async function onCallback(q, env) {
   }
   if (data === "open") return openPack(fake, env);
   if (data === "penalty") return startPenalty(fake, env);
-  if (data.startsWith("ny:")) return holidayAction(env, msg.chat.id, String(q.from.id), data.slice(3));
+  if (data.startsWith("ph:")) return holidayAction(env, msg.chat.id, String(q.from.id), data.slice(3));
   if (data.startsWith("penpage:")) return showPenaltyPlayers(env, msg.chat.id, String(q.from.id), Number(data.split(":")[1]) || 0);
   if (data.startsWith("penplayer:")) return choosePenaltyPlayer(env, msg.chat.id, String(q.from.id), Number(data.split(":")[1]));
   if (data.startsWith("penshot:")) return finishPenalty(env, msg.chat.id, String(q.from.id), data.split(":")[1]);
@@ -444,65 +444,58 @@ async function finishPenalty(env,chatId,uid,direction) {
 const nyTime=()=>Math.floor(Date.now()/1000);
 async function holidayEvent(env,chatId,uid){
  let p=await env.DB.prepare("SELECT * FROM holiday_event WHERE telegram_id=?").bind(uid).first();
- if(!p){await env.DB.prepare("INSERT INTO holiday_event (telegram_id,stage,clue_mask,completed,updated_at) VALUES (?,0,0,0,?)").bind(uid,nyTime()).run();p={stage:0,clue_mask:0,completed:0};}
- if(p.completed)return send(env,chatId,"<b>Новогодняя история завершена</b>\n\nМяч вернули, матч состоится. Но возле ворот остался чужой след. Похоже, Шарк был не один.\n\nНаграда получена: 3 бонусные попытки.");
- if(p.stage===0)return send(env,chatId,"<b>Новогодняя история</b>\n<b>Пролог. Пропавший мяч</b>\n\nСтадион Stoke украшен гирляндами. На поле выходят Stoke и Ararat. В центре лежит особенный новогодний футбольный мяч — символ праздничного турнира.\n\nВнезапно из тоннеля появляется Шарк в зелёной шапке Гринча. Он хватает мяч и начинает смеяться.\n\n<b>Шарк:</b> «ХА-ХА-ХА! Никакого новогоднего турнира! Мяч теперь мой!»\n<b>Голд Кросс:</b> «ТЫ ЧТО ТВОРИШЬ?! ВЕРНИ МЯЧ!»\n<b>Палмер:</b> «ЭЙ! СТОЙ!»\n<b>Болувок:</b> «Шарк, положи мяч. Сейчас же!»\n<b>Шарк:</b> «Попробуй догони, герой!»\n\nШарк убегает со стадиона. Игроки Stoke и Ararat кричат ему вслед. Матч остановлен.\n\n<b>Джерард:</b> «Он украл главный новогодний мяч! Без него турнир отменят!»\n<b>Болувок:</b> «Тогда мы его вернём. Я обещаю».\n\nНачинается расследование: свидетели, три части головоломки, секретный код и решающий матч.",{reply_markup:kb([[{text:"▶️ Начать расследование",callback_data:"ny:start"}]])});
- const n=[1,2,4].filter(x=>(p.clue_mask||0)&x).length;
- return send(env,chatId,"<b>Новогодняя история</b>\nГлава: "+p.stage+" из 4\nНайдено улик: "+n+" из 3\n\nИстория продолжается.",{reply_markup:kb([[{text:"📖 Продолжить",callback_data:"ny:continue"}]])});
+ if(!p){
+  await env.DB.prepare("INSERT INTO holiday_event (telegram_id,stage,clue_mask,completed,updated_at) VALUES (?,0,0,0,?)").bind(uid,nyTime()).run();
+  p={stage:0,clue_mask:0,completed:0};
+ }
+ if(p.completed) return send(env,chatId,"<b>ПХ Клуб VLFS</b>\n\nТы уже прошёл эту движуху. Награда у тебя. В чате всё ещё спорят, кто первый начал.",{reply_markup:kb([[{text:"В меню",callback_data:"open"}]])});
+ if(p.stage===0) return send(env,chatId,"<b>ПХ Клуб VLFS</b>\nЗакрытый чат клуба. 23:48.\n\n<b>Шарк:</b> кто опять переименовал чат в «мамкина лига»?\n<b>Кракен:</b> не я. я вообще молчу.\n<b>Голд:</b> ты уже 14 сообщений отправил.\n<b>Шарк:</b> это называется молчать по-кракеновски.\n\nВ чате начинается обычный вечерний срач. Нужно разобраться, кто устроил бардак.",{reply_markup:kb([[{text:"Зайти в чат",callback_data:"ph:start"}]])});
+ if(p.stage===1) return phChat(env,chatId,p);
+ if(p.stage===2) return phFinalChoice(env,chatId);
+ return send(env,chatId,"Продолжение уже открыто. Нажми кнопку ниже.",{reply_markup:kb([[{text:"Продолжить",callback_data:"ph:continue"}]])});
 }
 async function holidayAction(env,chatId,uid,a){
  let p=await env.DB.prepare("SELECT * FROM holiday_event WHERE telegram_id=?").bind(uid).first();
- if(!p){return holidayEvent(env,chatId,uid);}
+ if(!p) return holidayEvent(env,chatId,uid);
+ if(p.completed) return holidayEvent(env,chatId,uid);
  if(a==="start"){
-  await env.DB.prepare("UPDATE holiday_event SET stage=1,updated_at=? WHERE telegram_id=?").bind(nyTime(),uid).run();
-  return send(env,chatId,"<b>Глава 1. Свидетели</b>\n\nИгроки Stoke и Ararat окружили Болувока у центрального круга.\n\n<b>Голд Кросс:</b> «Шарк побежал к служебному выходу!»\n<b>Кракен:</b> «Он что-то уронил возле скамейки».\n<b>Джерард:</b> «Я слышал, как он сказал: “У старой базы меня не найдут”. И видел у него пропуск».\n\n<b>Болувок:</b> «Нужно собрать показания. С кем поговорим подробнее?»",{reply_markup:kb([[{text:"Голд Кросс · Stoke",callback_data:"ny:w:gold"},{text:"Кракен · Ararat",callback_data:"ny:w:kraken"}],[{text:"Джерард · Stoke",callback_data:"ny:w:gerard"}]])});
+  await env.DB.prepare("UPDATE holiday_event SET stage=1,clue_mask=0,updated_at=? WHERE telegram_id=?").bind(nyTime(),uid).run();
+  return phChat(env,chatId,{stage:1,clue_mask:0});
  }
  if(a==="continue"){
-  if(p.stage===1)return send(env,chatId,"Выбери свидетеля:",{reply_markup:kb([[{text:"Голд Кросс",callback_data:"ny:w:gold"}],[{text:"Кракен",callback_data:"ny:w:kraken"}],[{text:"Джерард",callback_data:"ny:w:gerard"}]])});
-  if(p.stage===2)return holidayClues(env,chatId,p);
-  if(p.stage===3)return holidayCode(env,chatId);
-  if(p.stage===4)return holidayMatch(env,chatId);
+  if(p.stage===1)return phChat(env,chatId,p);
+  if(p.stage===2)return phFinalChoice(env,chatId);
  }
- if(a.startsWith("w:")){
+ if(a.startsWith("line:")){
   if(p.stage!==1)return holidayEvent(env,chatId,uid);
-  const who=a.split(":")[1];
-  const speech={gold:"<b>Голд Кросс:</b> «Зелёный шарф Шарка зацепился за ограждение. Я видел нитку!»",kraken:"<b>Кракен:</b> «Он свернул к старому тренировочному корпусу. На снегу остались следы бутс с рисунком молнии».",gerard:"<b>Джерард:</b> «На пропуске был номер 241. Запомнил точно. У старой базы кодовый замок»."};
-  await env.DB.prepare("UPDATE holiday_event SET stage=2,updated_at=? WHERE telegram_id=?").bind(nyTime(),uid).run();
-  return send(env,chatId,(speech[who]||speech.gold)+"\n\n<b>Болувок:</b> «Отлично. Проверим три места: ограждение, снег и скамейку запасных. Там могут быть части головоломки».",{reply_markup:kb([[{text:"🔍 Искать улики",callback_data:"ny:continue"}]])});
- }
- if(a.startsWith("clue:")){
-  if(p.stage!==2)return holidayEvent(env,chatId,uid);
-  const n=Number(a.split(":")[1]);if(![1,2,4].includes(n))return;
-  const names={1:"Зелёная нить с шарфа Шарка",2:"След бутсы с узором молнии",4:"Обрывок пропуска с номером 241"};
-  await env.DB.prepare("INSERT INTO holiday_inventory (telegram_id,item_key,item_name,obtained_at) VALUES (?,?,?,?) ON CONFLICT(telegram_id,item_key) DO NOTHING").bind(uid,"clue"+n,names[n],nyTime()).run();
-  const mask=(p.clue_mask||0)|n;
+  const bit=Number(a.split(":")[1]);
+  if(![1,2,4].includes(bit))return;
+  const lines={
+   1:"<b>Голд:</b> «Твою маму видели? Да, она в общий чат зашла и спросила, почему вы до сих пор не спите».",
+   2:"<b>Кракен:</b> «Мама, привет. Это я. Нет, уроки не сделал. Да, опять».",
+   4:"<b>Шарк:</b> «На чёрно-оранжевом сайте с мемами твою маму видел. Она там спорила, что пельмени надо варить ровно 7 минут»."
+  };
+  const mask=(p.clue_mask||0)|bit;
   await env.DB.prepare("UPDATE holiday_event SET clue_mask=?,updated_at=? WHERE telegram_id=?").bind(mask,nyTime(),uid).run();
-  if(mask===7){await env.DB.prepare("UPDATE holiday_event SET stage=3 WHERE telegram_id=?").bind(uid).run();return send(env,chatId,"🧩 <b>ВСЕ ТРИ ЧАСТИ НАЙДЕНЫ!</b>\n\nБолувок раскладывает улики на скамейке. Зелёная нить, след бутсы и пропуск складываются в одну историю.\n\n<b>Кракен:</b> «Это точно старая база. Но вход закрыт кодовым замком».\n<b>Болувок:</b> «Номер у нас есть. Осталось открыть дверь».",{reply_markup:kb([[{text:"🔐 Разгадать код",callback_data:"ny:continue"}]])});}
-  return holidayClues(env,chatId,{...p,clue_mask:mask});
+  if(mask===7){
+   await env.DB.prepare("UPDATE holiday_event SET stage=2,updated_at=? WHERE telegram_id=?").bind(nyTime(),uid).run();
+   return send(env,chatId,lines[bit]+"\n\n<b>Голд:</b> всё, хватит. Нашли причину бардака: Шарк кинул старый скрин и теперь делает вид, что его взломали.\n<b>Шарк:</b> меня не взломали, я просто не туда нажал.\n\nНужно решить, что написать в общий чат.",{reply_markup:kb([[{text:"Выбрать ответ",callback_data:"ph:continue"}]])});
+  }
+  return send(env,chatId,lines[bit]+"\n\n<b>Голд:</b> ещё сообщения выше пролистай. Тут явно не одна причина.",{reply_markup:kb([[{text:"Дальше",callback_data:"ph:continue"}]])});
  }
- if(a.startsWith("code:")){
-  if(p.stage!==3)return holidayEvent(env,chatId,uid);
-  if(a!=="code:241")return send(env,chatId,"🔒 Неверный код. Вспомни показания Джерарда: номер пропуска — 241.",{reply_markup:kb([[{text:"241",callback_data:"ny:code:241"},{text:"214",callback_data:"ny:code:214"},{text:"421",callback_data:"ny:code:421"}]])});
-  await env.DB.prepare("UPDATE holiday_event SET stage=4,updated_at=? WHERE telegram_id=?").bind(nyTime(),uid).run();
-  return send(env,chatId,"🔓 <b>ДОСТУП ОТКРЫТ!</b>\n\nДверь старой базы открывается. Внутри никого. На столе лежит карта заснеженного поля и записка:\n\n<i>«Хотите вернуть мяч? Зимний стадион. Один матч. Один шанс. — Шарк»</i>\n\n<b>Болувок:</b> «Он вызывает нас на матч? Команда, собираемся!»",{reply_markup:kb([[{text:"🏟 Перейти к матчу",callback_data:"ny:continue"}]])});
- }
- if(a.startsWith("match:")){
-  if(p.stage!==4)return holidayEvent(env,chatId,uid);
-  if(a!=="match:pass")return send(env,chatId,"❌ Шарк перекрыл путь. Одиночная игра не сработала. Нужна командная комбинация: используй фланг и отдай пас Болувоку.",{reply_markup:kb([[{text:"Пас на Болувока через фланг",callback_data:"ny:match:pass"}],[{text:"Дальний удар",callback_data:"ny:match:shot"}],[{text:"Обвести всю защиту",callback_data:"ny:match:dribble"}]])});
-  const done=await env.DB.prepare("UPDATE holiday_event SET completed=1,updated_at=? WHERE telegram_id=? AND completed=0 AND stage=4").bind(nyTime(),uid).run();
-  if(!done.meta?.changes) return holidayEvent(env,chatId,uid);
-  await env.DB.batch([env.DB.prepare("UPDATE users SET bonus_spins=bonus_spins+3 WHERE telegram_id=?").bind(uid),env.DB.prepare("INSERT INTO holiday_inventory (telegram_id,item_key,item_name,obtained_at) VALUES (?,?,?,?) ON CONFLICT(telegram_id,item_key) DO NOTHING").bind(uid,"winterball","Снежный след новогоднего мяча",nyTime())]);
-  await send(env,chatId,"🥅 <b>ГОЛ! БОЛУВОК СПАСАЕТ НОВЫЙ ГОД!</b>\n\n<b>Болувок:</b> «Голд Кросс, на фланг! Теперь обратно! Я открываюсь!»\n<b>Голд Кросс:</b> «Лови передачу!»\n\nБолувок получает мяч, уходит от защитника и отправляет его в ворота. Шарк оборачивается.\n\n<b>Шарк:</b> «НЕТ! МОЙ ПЛАН!»\n<b>Болувок:</b> «Праздник не украсть. Особенно у целой команды».\n\nНовогодний мяч снова у Stoke и Ararat. Игроки поднимают Болувока на руки.\n\n🎁 <b>НАГРАДА:</b>\n• 3 бесплатные крутки\n• Уникальный предмет «Снежный след»\n• Завершение первой главы\n\nНо возле ворот нашли ещё один след. Шарк действовал не один… <b>Продолжение следует.</b>",{reply_markup:inlineMenu()});
-  return sendFinalPhoto(env,chatId);
+ if(a.startsWith("choice:")){
+  if(p.stage!==2)return holidayEvent(env,chatId,uid);
+  if(a!=="choice:calm")return send(env,chatId,"<b>Кракен:</b> ну и зачем ты это отправил? Теперь они ещё на 200 сообщений разгонятся. Выбери нормальный ответ.",{reply_markup:kb([[{text:"Закрыть спор и позвать всех на матч",callback_data:"ph:choice:calm"}],[{text:"Продолжить спор",callback_data:"ph:choice:argue"}],[{text:"Кинуть ещё один скрин",callback_data:"ph:choice:screen"}]])});
+  const done=await env.DB.prepare("UPDATE holiday_event SET completed=1,updated_at=? WHERE telegram_id=? AND completed=0 AND stage=2").bind(nyTime(),uid).run();
+  if(!done.meta?.changes)return holidayEvent(env,chatId,uid);
+  await env.DB.prepare("UPDATE users SET bonus_spins=bonus_spins+3 WHERE telegram_id=?").bind(uid).run();
+  return send(env,chatId,"<b>ПХ Клуб VLFS</b>\n\n<b>Шарк:</b> ладно, спор закрыли. Кто в футбол?\n<b>Голд:</b> наконец-то нормальное предложение.\n<b>Кракен:</b> я в воротах.\n<b>Шарк:</b> только не пропускай от своей мамы.\n<b>Кракен:</b> иди ты.\n\nЧат снова живёт своей жизнью. На этом пока всё.\n\n<b>Награда:</b> 3 бонусные попытки.",{reply_markup:inlineMenu()});
  }
 }
-async function holidayClues(env,chatId,p){
+async function phChat(env,chatId,p){
  const mask=p.clue_mask||0;
- return send(env,chatId,"<b>Глава 2. Улики</b>\n\n<b>Болувок:</b> «Не разбегаемся. Осмотрим всё по порядку».\n\nНайдено частей головоломки: <b>"+[1,2,4].filter(x=>mask&x).length+"/3</b>.",{reply_markup:kb([[{text:(mask&1?"✅":"🔍")+" Ограждение",callback_data:"ny:clue:1"}],[{text:(mask&2?"✅":"🔍")+" Следы на снегу",callback_data:"ny:clue:2"}],[{text:(mask&4?"✅":"🔍")+" Скамейка запасных",callback_data:"ny:clue:4"}]])});
+ return send(env,chatId,"<b>ПХ Клуб VLFS · чат</b>\n\n<b>Голд:</b> Шарк, ты зачем скинул это в беседу?\n<b>Шарк:</b> случайно.\n<b>Кракен:</b> ты 5 минут выбирал фотку.\n<b>Шарк:</b> случайно выбирал.\n\nПрочитай три сообщения и собери, что произошло.\nСообщений найдено: <b>"+[1,2,4].filter(x=>mask&x).length+"/3</b>.",{reply_markup:kb([[{text:(mask&1?"Голд · прочитано":"Сообщение Голда"),callback_data:"ph:line:1"}],[{text:(mask&2?"Кракен · прочитано":"Сообщение Кракена"),callback_data:"ph:line:2"}],[{text:(mask&4?"Шарк · прочитано":"Сообщение Шарка"),callback_data:"ph:line:4"}]])});
 }
-async function holidayCode(env,chatId){
- return send(env,chatId,"<b>Глава 3. Код</b>\n\nНа замке три цифры. Джерард видел номер на пропуске Шарка. Он сказал: «Номер был 241».\n\nКакой код вводим?",{reply_markup:kb([[{text:"241",callback_data:"ny:code:241"},{text:"214",callback_data:"ny:code:214"},{text:"421",callback_data:"ny:code:421"}]])});
-}
-async function holidayMatch(env,chatId){
- return send(env,chatId,"<b>Глава 4. Решающий матч</b>\n\nЗаснеженный стадион. Шарк держит новогодний мяч возле скамейки.\n\n<b>Шарк:</b> «Ну что, Болувок? Думаешь, победишь меня?»\n<b>Болувок:</b> «Мы играем не ради себя. Мы возвращаем праздник».\n\nКоманда перехватывает мяч. У Болувока появляется шанс на атаку.\n\nКак сыграть? Подсказка: командная комбинация надёжнее одиночного рывка.",{reply_markup:kb([[{text:"Пас на Болувока через фланг",callback_data:"ny:match:pass"}],[{text:"Дальний удар",callback_data:"ny:match:shot"}],[{text:"Обвести всю защиту",callback_data:"ny:match:dribble"}]])});
+async function phFinalChoice(env,chatId){
+ return send(env,chatId,"<b>ПХ Клуб VLFS · общий чат</b>\n\n<b>Голд:</b> всё, хорош уже. Через десять минут матч.\n<b>Шарк:</b> я не виноват.\n<b>Кракен:</b> никто и не спрашивал.\n\nЧто отправить в чат?",{reply_markup:kb([[{text:"Закрыть спор и позвать всех на матч",callback_data:"ph:choice:calm"}],[{text:"Продолжить спор",callback_data:"ph:choice:argue"}],[{text:"Кинуть ещё один скрин",callback_data:"ph:choice:screen"}]])});
 }
