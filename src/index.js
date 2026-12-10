@@ -3,6 +3,7 @@ const HOUR = 60 * 60;
 const MENU = {
   keyboard: [
     [{ text: "🎁 Распаковать" }],
+    [{ text: "⚽ Пенальти" }],
     [{ text: "📚 Коллекция" }, { text: "🛒 Market" }],
     [{ text: "📊 Моя статистика" }, { text: "🏆 Топ" }],
     [{ text: "📝 Оставить заявку" }]
@@ -82,6 +83,7 @@ async function onMessage(m, env) {
     return send(env, chatId, `<b>VLFS - Cards</b>\n\nДобро пожаловать! Открывай паки, собирай футболистов VLFS и поднимайся в рейтинге коллекционеров.\n\nРаспаковка доступна раз в час. В группах напиши «Распаковать».`, mainKeyboard());
   }
   if (lower === "распаковать" || lower === "🎁 распаковать" || lower === "/pack" || lower.startsWith("/pack@")) return openPack(m, env);
+  if (lower === "пенальти" || lower === "⚽ пенальти" || lower === "/penalty") return startPenalty(m, env);
   if (lower === "📚 коллекция" || lower === "коллекция" || lower === "/collection") return collection(env, chatId, userId);
   if (lower === "🛒 market" || lower === "market" || lower === "/market") return market(env, chatId, userId);
   if (lower === "📊 моя статистика" || lower === "моя статистика" || lower === "/stats") return stats(env, chatId, userId);
@@ -126,6 +128,10 @@ async function onCallback(q, env) {
   await tg(env, "answerCallbackQuery", { callback_query_id: q.id });
   const fake = { chat: msg.chat, from: q.from, message_id: msg.message_id };
   if (data === "open") return openPack(fake, env);
+  if (data === "penalty") return startPenalty(fake, env);
+  if (data.startsWith("penpage:")) return showPenaltyPlayers(env, msg.chat.id, String(q.from.id), Number(data.split(":")[1]) || 0);
+  if (data.startsWith("penplayer:")) return choosePenaltyPlayer(env, msg.chat.id, String(q.from.id), Number(data.split(":")[1]));
+  if (data.startsWith("penshot:")) return finishPenalty(env, msg.chat.id, String(q.from.id), data.split(":")[1]);
   if (data === "collection") return collection(env, msg.chat.id, String(q.from.id));
   if (data === "market") return market(env, msg.chat.id, String(q.from.id));
   if (data === "stats") return stats(env, msg.chat.id, String(q.from.id));
@@ -135,15 +141,20 @@ async function onCallback(q, env) {
 async function openPack(m, env) {
   const uid = String(m.from.id), chatId = m.chat.id, now = Math.floor(Date.now() / 1000);
   const admin = isAdmin(uid, env);
-  const user = await env.DB.prepare("SELECT last_open_at FROM users WHERE telegram_id=?").bind(uid).first();
-  if (!admin && user?.last_open_at && now - user.last_open_at < HOUR) {
+  const user = await env.DB.prepare("SELECT last_open_at,bonus_spins FROM users WHERE telegram_id=?").bind(uid).first();
+  let usedBonus = false;
+  if (!admin && (user?.bonus_spins || 0) > 0) {
+    const bonus = await env.DB.prepare("UPDATE users SET bonus_spins=bonus_spins-1 WHERE telegram_id=? AND bonus_spins>0").bind(uid).run();
+    usedBonus = Boolean(bonus.meta?.changes);
+  }
+  if (!admin && !usedBonus && user?.last_open_at && now - user.last_open_at < HOUR) {
     const left = HOUR - (now - user.last_open_at);
     const mins = Math.ceil(left / 60);
     return send(env, chatId, `⏳ Следующая попытка будет доступна через <b>${mins} мин.</b>`);
   }
   const cards = await env.DB.prepare("SELECT * FROM cards WHERE active=1 AND chance>0").all();
   if (!cards.results?.length) return send(env, chatId, "Пока нет доступных карточек. Администратор ещё не добавил игроков.");
-  if (!admin) {
+  if (!admin && !usedBonus) {
     const claim = await env.DB.prepare("UPDATE users SET last_open_at=? WHERE telegram_id=? AND (last_open_at IS NULL OR last_open_at<=?)")
       .bind(now, uid, now - HOUR).run();
     if (!claim.meta?.changes) {
@@ -161,8 +172,8 @@ async function openPack(m, env) {
     env.DB.prepare("UPDATE users SET points=points+?, packs_opened=packs_opened+1 WHERE telegram_id=?").bind(picked.points, uid),
     env.DB.prepare("INSERT INTO open_log (telegram_id, chat_id, card_id, points_awarded, opened_at) VALUES (?, ?, ?, ?, ?)").bind(uid, String(chatId), picked.id, picked.points, now)
   ]);
-  const current = await env.DB.prepare("SELECT points FROM users WHERE telegram_id=?").bind(uid).first();
-  const caption = `💥 <b>Вам выпал: ${esc(picked.name)}!</b>\n\n📦 Коллекция: «${esc(picked.collection)}»\n🏟 Клуб: ${esc(picked.club)}\n🎯 Позиция: ${esc(picked.position)}\n🎭 Внешность: ${esc(picked.appearance)}\n⭐ +${picked.points} очков (всего ${current.points})\n\n${admin ? "♾️ Для администратора паки доступны без ограничений!" : "⏳ Следующая попытка через час!"}`;
+  const current = await env.DB.prepare("SELECT points,bonus_spins FROM users WHERE telegram_id=?").bind(uid).first();
+  const caption = `💥 <b>Вам выпал: ${esc(picked.name)}!</b>\n\n📦 Коллекция: «${esc(picked.collection)}»\n🏟 Клуб: ${esc(picked.club)}\n🎯 Позиция: ${esc(picked.position)}\n🎭 Внешность: ${esc(picked.appearance)}\n⭐ +${picked.points} очков (всего ${current.points})\n🎟 Бесплатных круток: ${current.bonus_spins || 0}\n\n${admin ? "♾️ Для администратора паки доступны без ограничений!" : usedBonus ? "🎟 Использована бонусная крутка!" : "⏳ Следующая попытка через час!"}`;
   return send(env, chatId, caption, { reply_markup: inlineMenu() });
 }
 
@@ -259,4 +270,48 @@ async function listRequests(m,env) {
   if (!await adminOnly(m,env)) return;
   const r=await env.DB.prepare("SELECT id,telegram_id,message,created_at FROM requests WHERE status='new' ORDER BY id DESC LIMIT 10").all();
   return send(env,m.chat.id,r.results.map(x=>`#${x.id} · user ${x.telegram_id}\n${esc(x.message)}`).join("\n\n")||"Новых заявок нет.");
+}
+
+async function startPenalty(m, env) {
+  const uid = String(m.from.id), chatId = m.chat.id, now = Math.floor(Date.now()/1000);
+  const user = await env.DB.prepare("SELECT penalty_last_at FROM users WHERE telegram_id=?").bind(uid).first();
+  if (user?.penalty_last_at && now-user.penalty_last_at < HOUR) {
+    const mins = Math.ceil((HOUR-(now-user.penalty_last_at))/60);
+    return send(env,chatId,`⏳ Следующий пенальти будет доступен через <b>${mins} мин.</b>`);
+  }
+  const claim = await env.DB.prepare("UPDATE users SET penalty_last_at=? WHERE telegram_id=? AND (penalty_last_at IS NULL OR penalty_last_at<=?)").bind(now,uid,now-HOUR).run();
+  if (!claim.meta?.changes) return send(env,chatId,"⏳ Пенальти уже сыгран. Попробуй позже.");
+  const rows = await env.DB.prepare("SELECT c.id,c.name,c.club,uc.quantity FROM user_cards uc JOIN cards c ON c.id=uc.card_id WHERE uc.telegram_id=? AND uc.quantity>0 ORDER BY c.name").bind(uid).all();
+  if (!rows.results?.length) return send(env,chatId,"Сначала получи хотя бы одну карточку игрока в коллекцию.");
+  await env.DB.prepare("DELETE FROM pending_penalties WHERE telegram_id=?").bind(uid).run();
+  return showPenaltyPlayers(env,chatId,uid,0);
+}
+async function showPenaltyPlayers(env,chatId,uid,offset=0) {
+  const rows = await env.DB.prepare("SELECT c.id,c.name,c.club,uc.quantity FROM user_cards uc JOIN cards c ON c.id=uc.card_id WHERE uc.telegram_id=? AND uc.quantity>0 ORDER BY c.name LIMIT 20 OFFSET ?").bind(uid,offset).all();
+  if (!rows.results?.length) return send(env,chatId,"В коллекции нет игроков на этой странице.");
+  const buttons = rows.results.map(x=>[{text:`${x.name} · ${x.club}`,callback_data:`penplayer:${x.id}`}]);
+  if (offset>0) buttons.push([{text:"⬅️ Назад",callback_data:`penpage:${Math.max(0,offset-20)}`}]);
+  if (rows.results.length===20) buttons.push([{text:"Далее ➡️",callback_data:`penpage:${offset+20}`}]);
+  return send(env,chatId,"⚽ <b>ПЕНАЛЬТИ</b>\n\nНа воротах — <b>Ким Санчес</b>. Выбери любого игрока из своей коллекции:",{reply_markup:kb(buttons)});
+}
+async function choosePenaltyPlayer(env,chatId,uid,cardId) {
+  const owned = await env.DB.prepare("SELECT c.id,c.name,c.club FROM user_cards uc JOIN cards c ON c.id=uc.card_id WHERE uc.telegram_id=? AND c.id=? AND uc.quantity>0").bind(uid,cardId).first();
+  if (!owned) return send(env,chatId,"Этой карточки нет в твоей коллекции.");
+  await env.DB.prepare("INSERT INTO pending_penalties (telegram_id,card_id,created_at) VALUES (?,?,?) ON CONFLICT(telegram_id) DO UPDATE SET card_id=excluded.card_id,created_at=excluded.created_at").bind(uid,cardId,Math.floor(Date.now()/1000)).run();
+  return send(env,chatId,`⚽ Бьёт <b>${esc(owned.name)}</b> (${esc(owned.club)}).\n\nВыбери направление удара:`,{reply_markup:kb([[{text:"⬅️ В левый угол",callback_data:"penshot:left"},{text:"🎯 По центру",callback_data:"penshot:center"},{text:"В правый угол ➡️",callback_data:"penshot:right"}]])});
+}
+async function finishPenalty(env,chatId,uid,direction) {
+  if (!["left","center","right"].includes(direction)) return;
+  const game = await env.DB.prepare("SELECT p.card_id,c.name,c.club FROM pending_penalties p JOIN cards c ON c.id=p.card_id WHERE p.telegram_id=?").bind(uid).first();
+  if (!game) return send(env,chatId,"Сначала начни новый пенальти командой /penalty.");
+  await env.DB.prepare("DELETE FROM pending_penalties WHERE telegram_id=?").bind(uid).run();
+  const goalie = ["left","center","right"][Math.floor(Math.random()*3)];
+  const goal = goalie !== direction;
+  const bonus = goal ? await env.DB.prepare("UPDATE users SET bonus_spins=bonus_spins+3 WHERE telegram_id=?").bind(uid).run() : null;
+  const goalieText = {left:"левый угол",center:"центр",right:"правый угол"};
+  const result = goal
+    ? `🥅 <b>ГОООЛ!</b> Ким Санчес прыгнул в ${goalieText[goalie]}, а мяч полетел в ${goalieText[direction]}.\n\n🎁 Награда: <b>3 бесплатные крутки!</b>`
+    : `🧤 <b>КИМ САНЧЕС ОТБИЛ!</b> Он угадал направление и закрыл ${goalieText[goalie]}.\n\nВ этот раз без бонуса. Попробуешь снова через час.`;
+  const left = await env.DB.prepare("SELECT bonus_spins FROM users WHERE telegram_id=?").bind(uid).first();
+  return send(env,chatId,`⚽ <b>ПЕНАЛЬТИ</b>\nИгрок: <b>${esc(game.name)}</b>\nТвой удар: ${goalieText[direction]}\nКим Санчес: ${goalieText[goalie]}\n\n${result}\n\n🎟 Бонусных круток на счету: <b>${left?.bonus_spins||0}</b>`);
 }
