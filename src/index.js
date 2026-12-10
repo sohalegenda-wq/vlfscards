@@ -13,7 +13,7 @@ const MENU = {
 };
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/") {
       return Response.json({ ok: true, service: "VLFS - Cards", bot: "@vlfscardsbot", database: Boolean(env.DB), tokenConfigured: Boolean(env.BOT_TOKEN) });
@@ -34,12 +34,16 @@ export default {
     }
     let update;
     try { update = await request.json(); } catch { return new Response("Bad JSON", { status: 400 }); }
-    try {
-      if (update.message) await onMessage(update.message, env);
-      if (update.callback_query) await onCallback(update.callback_query, env);
-    } catch (error) {
-      console.error("Update error:", error?.stack || error);
-    }
+    const work = (async () => {
+      try {
+        if (update.message) await onMessage(update.message, env);
+        if (update.callback_query) await onCallback(update.callback_query, env);
+      } catch (error) {
+        console.error("Update error:", error?.stack || error);
+      }
+    })();
+    if (ctx?.waitUntil) ctx.waitUntil(work);
+    else await work;
     return new Response("OK");
   }
 };
@@ -89,6 +93,8 @@ function inlineMenu() {
 async function onMessage(m, env) {
   if (!m.from || m.from.is_bot || !m.chat) return;
   await ensureUser(m.from, env);
+  await env.DB.prepare("INSERT INTO bot_chats (chat_id,chat_type,title,active,updated_at) VALUES (?,?,?,1,?) ON CONFLICT(chat_id) DO UPDATE SET chat_type=excluded.chat_type,title=excluded.title,active=1,updated_at=excluded.updated_at")
+    .bind(String(m.chat.id),m.chat.type||"unknown",m.chat.title||[m.chat.first_name,m.chat.last_name].filter(Boolean).join(" ")||m.chat.username||null,Math.floor(Date.now()/1000)).run();
   const rawText = (m.text || "").trim();
   const text = rawText.replace(/^\/([a-z0-9_]+)@[a-z0-9_]+/i, "/$1");
   m = { ...m, text };
@@ -96,7 +102,7 @@ async function onMessage(m, env) {
   const chatId = m.chat.id;
   const userId = String(m.from.id);
   if (lower === "/id") return send(env, chatId, `Твой Telegram ID: <code>${userId}</code>`);
-  if (lower === "/help") return send(env, chatId, "<b>Команды VLFS - Cards</b>\\n/pack — распаковать\\n/collection — коллекция\\n/market — рынок\\n/stats — статистика\\n/top — топ\\n/id — мой Telegram ID");
+  if (lower === "/help") return send(env, chatId, "<b>VLFS Cards</b>\\n/pack — открыть пак\\n/penalty — серия пенальти\\n/event — новогодняя история\\n/collection — мои карточки\\n/market — рынок\\n/stats — статистика\\n/top — таблица игроков\\n/id — мой ID");
   if (lower.startsWith("/start") || lower === "меню" || lower === "menu") {
     return send(env, chatId, `<b>VLFS - Cards</b>\n\nДобро пожаловать! Открывай паки, собирай футболистов VLFS и поднимайся в рейтинге коллекционеров.\n\nРаспаковка доступна раз в час. В группах напиши «Распаковать».`, mainKeyboard());
   }
@@ -122,9 +128,11 @@ async function onMessage(m, env) {
   if (lower.startsWith("/sell")) return sellCard(m, env);
   if (lower.startsWith("/buy")) return buyListing(m, env);
   if (lower === "/admin") {
-    if (!isAdmin(userId, env)) return send(env, chatId, "У тебя нет доступа к администрированию.");
-    return send(env, chatId, "<b>🛠 ПАНЕЛЬ АДМИНИСТРАТОРА</b>\\n\\n/adminstats — статистика бота\\n/eventstats — прогресс ивента\\n/requests — заявки\\n\\n<b>Карточки</b>\\n/addcard Имя|Клуб|Позиция|Внешность|Шанс|Коллекция|Очки\\n/cards — список\\n/setchance ID ШАНС\\n/togglecard ID — вкл/выкл\\n/give ID USER_ID\\n\\n<b>Игроки</b>\\n/points USER_ID ЧИСЛО — установить очки\\n/bonus USER_ID ЧИСЛО — установить бонусы\\n\\n<b>Ивент</b>\\n/eventreset all — сбросить у всех\\n/eventreset USER_ID — сбросить одного\\n/requestdone ID — закрыть заявку", {reply_markup:kb([[{text:"📊 Статистика",callback_data:"adm:stats"},{text:"🎄 Ивент",callback_data:"adm:event"}],[{text:"📝 Заявки",callback_data:"adm:requests"}]])});
+    if (!isAdmin(userId, env)) return send(env, chatId, "Команда доступна только администраторам.");
+    return send(env, chatId, "<b>АДМИНИСТРАТОР</b>\\n\\n<b>Рассылка</b>\\n/announce all Текст — всем пользователям и чатам\\n/announce users Текст — пользователям в личке\\n/announce chats Текст — группам\\n/broadcaststats — охват рассылки\\n\\n<b>Статистика и заявки</b>\\n/adminstats\\n/eventstats\\n/requests\\n/requestdone ID\\n\\n<b>Карточки</b>\\n/addcard Имя|Клуб|Позиция|Внешность|Шанс|Коллекция|Очки\\n/cards\\n/setchance ID ШАНС\\n/togglecard ID\\n/give ID USER_ID\\n\\n<b>Игроки</b>\\n/points USER_ID ЧИСЛО\\n/bonus USER_ID ЧИСЛО\\n\\n<b>Ивент</b>\\n/eventreset all\\n/eventreset USER_ID", {reply_markup:kb([[{text:"Статистика",callback_data:"adm:stats"},{text:"Ивент",callback_data:"adm:event"}],[{text:"Заявки",callback_data:"adm:requests"}]])});
   }
+  if (lower.startsWith("/announce")) return announce(m,env);
+  if (lower === "/broadcaststats") return broadcastStats(m,env);
   if (lower === "/adminstats") return adminStats(m,env);
   if (lower === "/eventstats") return eventStats(m,env);
   if (lower.startsWith("/eventreset ")) return resetEvent(m,env);
@@ -144,6 +152,46 @@ async function onMessage(m, env) {
     if (lower === "коллекция") return collection(env, chatId, userId);
     if (lower === "топ") return top(env, chatId);
   }
+}
+
+async function announce(m,env){
+ const uid=String(m.from.id),chatId=m.chat.id;
+ if(!isAdmin(uid,env)) return send(env,chatId,"Команда доступна только администраторам.");
+ const raw=(m.text||"").trim();
+ const match=raw.match(/^\\/announce(?:@[a-z0-9_]+)?\\s+(all|users|chats)\\s+([\\s\\S]+)$/i);
+ if(!match) return send(env,chatId,"Формат:\\n<code>/announce all Текст</code>\\n<code>/announce users Текст</code>\\n<code>/announce chats Текст</code>\\n\\nРассылка уйдёт всем сохранённым получателям. Личные сообщения дойдут только тем, кто уже запускал бота.");
+ const target=match[1].toLowerCase(),body=match[2].trim();
+ if(!body) return send(env,chatId,"Добавь текст объявления.");
+ if(body.length>3500) return send(env,chatId,"Слишком длинное объявление. Максимум 3500 символов.");
+ const users=target==="chats"?[]:(await env.DB.prepare("SELECT telegram_id AS id FROM users").all()).results||[];
+ const chats=target==="users"?[]:(await env.DB.prepare("SELECT chat_id AS id FROM bot_chats WHERE active=1").all()).results||[];
+ const recipients=[...new Set([...users.map(x=>String(x.id)),...chats.map(x=>String(x.id))])];
+ if(!recipients.length)return send(env,chatId,"Получателей пока нет.");
+ await send(env,chatId,"Рассылка запущена. Получателей: "+recipients.length+". Итог пришлю отдельным сообщением.");
+ let sent=0,failed=0,blocked=0;
+ const announcement="📢 <b>ОБЪЯВЛЕНИЕ VLFS</b>\\n\\n"+esc(body);
+ for(const id of recipients){
+  try{
+   const result=await tg(env,"sendMessage",{chat_id:id,text:announcement,parse_mode:"HTML",disable_web_page_preview:true});
+   if(result?.ok)sent++;
+   else{
+    failed++;
+    const desc=String(result?.description||"").toLowerCase();
+    if(desc.includes("blocked")||desc.includes("chat not found")||desc.includes("deactivated")){
+     blocked++;
+     await env.DB.prepare("UPDATE bot_chats SET active=0 WHERE chat_id=?").bind(id).run().catch(()=>{});
+    }
+   }
+  }catch(e){failed++;console.error("Broadcast recipient failed",id,e?.message||e);}
+  await new Promise(resolve=>setTimeout(resolve,45));
+ }
+ return send(env,chatId,"Рассылка завершена.\\nДоставлено: <b>"+sent+"</b>\\nОшибок: <b>"+failed+"</b>\\nНедоступные получатели: <b>"+blocked+"</b>");
+}
+async function broadcastStats(m,env){
+ if(!isAdmin(m.from.id,env))return send(env,m.chat.id,"Команда доступна только администраторам.");
+ const u=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
+ const c=await env.DB.prepare("SELECT COUNT(*) AS n FROM bot_chats WHERE active=1").first();
+ return send(env,m.chat.id,"Получатели рассылки\\nПользователи: <b>"+(u?.n||0)+"</b>\\nЧаты: <b>"+(c?.n||0)+"</b>");
 }
 
 async function onCallback(q, env) {
