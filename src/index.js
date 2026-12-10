@@ -103,7 +103,7 @@ async function onMessage(m, env) {
   const userId = String(m.from.id);
   if (m.chat.type !== "private") {
     const groupTrigger = lower.replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, "").trim();
-    if (groupTrigger === "распаковать") return openPack(m, env);
+    if (groupTrigger === "распаковать" || groupTrigger === "/pack") return openPack(m, env);
     return;
   }
   if (lower === "/id") return send(env, chatId, `Твой Telegram ID: <code>${userId}</code>`);
