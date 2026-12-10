@@ -89,7 +89,9 @@ function inlineMenu() {
 async function onMessage(m, env) {
   if (!m.from || m.from.is_bot || !m.chat) return;
   await ensureUser(m.from, env);
-  const text = (m.text || "").trim();
+  const rawText = (m.text || "").trim();
+  const text = rawText.replace(/^\/([a-z0-9_]+)@[a-z0-9_]+/i, "/$1");
+  m = { ...m, text };
   const lower = text.toLowerCase();
   const chatId = m.chat.id;
   const userId = String(m.from.id);
