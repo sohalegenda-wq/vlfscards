@@ -6,6 +6,7 @@ const MENU = {
     [{ text: "Распаковать" }],
     [{ text: "Пенальти" }],
     [{ text: "⚽ Играть" }, { text: "👥 Мой клуб" }],
+    [{ text: "🎄 Зимний ивент" }],
     [{ text: "ПХ Клуб VLFS" }],
     [{ text: "Коллекция" }, { text: "Market" }],
     [{ text: "Моя статистика" }, { text: "Топ" }],
@@ -18,11 +19,11 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/app") {
-      const cacheKey = new Request(new URL("/__miniapp_v6", url.origin).toString(), { method: "GET" });
+      const cacheKey = new Request(new URL("/__miniapp_v7", url.origin).toString(), { method: "GET" });
       const cache = caches.default;
       let app = await cache.match(cacheKey);
       if (!app) {
-        const upstream = await fetch("https://raw.githubusercontent.com/sohalegenda-wq/vlfscards/main/miniapp.html?v=97b5144a6b331413ff8abac1c218a7e167d3acd2", { cf: { cacheTtl: 300, cacheEverything: true } });
+        const upstream = await fetch("https://raw.githubusercontent.com/sohalegenda-wq/vlfscards/main/miniapp.html?vc=c206020163cc6073bba731dc9cc48abb773786a8", { cf: { cacheTtl: 300, cacheEverything: true } });
         if (!upstream.ok) return new Response("Mini App temporarily unavailable", { status: 502 });
         app = new Response(upstream.body, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300" } });
         ctx.waitUntil(cache.put(cacheKey, app.clone()));
@@ -216,7 +217,7 @@ async function onMessage(m, env) {
   if (lower === "/lineup" || lower === "состав") return lineupMenu(env, chatId, userId);
   if (lower === "/playbot") return playBot(env, chatId, userId);
   if (lower === "/id") return send(env, chatId, `Твой Telegram ID: <code>${userId}</code>`);
-  if (lower === "/help") return send(env, chatId, "<b>VLFS Cards</b>\n/pack — открыть пак\n/penalty — серия пенальти\n/event — ПХ Клуб VLFS\n/collection — мои карточки\n/market — рынок\n/stats — статистика\n/top — таблица игроков\n/id — мой ID\n/game — выбрать клуб и играть\n/lineup — настроить состав\n/playbot — матч против бота\nВ группе: /pvp @username — вызвать на матч");
+  if (lower === "/help") return send(env, chatId, "<b>VLFS Cards</b>\n/pack — открыть пак\n/penalty — серия пенальти\n/winter — зимний сезон, подарки и задания\n/event — ПХ Клуб VLFS\n/collection — мои карточки\n/market — рынок\n/stats — статистика\n/top — таблица игроков\n/id — мой ID\n/game — выбрать клуб и играть\n/lineup — настроить состав\n/playbot — матч против бота\nВ группе: /pvp @username — вызвать на матч");
   if (lower.startsWith("/start") || lower === "меню" || lower === "menu") {
     return send(env, chatId, `<b>VLFS Cards</b>\n\nЗдесь можно собирать карточки игроков, обмениваться ими и открывать паки.\n\nОдин бесплатный пак доступен каждый час.`, mainKeyboard());
   }
