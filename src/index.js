@@ -54,7 +54,7 @@ export default {
           const target=650+Math.floor(Math.random()*1050);
           const now=Math.floor(Date.now()/1000);
           await env.DB.prepare("INSERT INTO upgrade_rounds(round_id,telegram_id,card_id,target_ms,created_at) VALUES(?,?,?,?,?)").bind(roundId,uid,cardId,target,now).run();
-          return Response.json({ok:true,roundId,duration:2200});
+          return Response.json({ok:true,roundId,duration:2200,zoneStart:Math.max(0,Math.min(96,(target-135)/2200*96)),zoneWidth:270/2200*96});
         }
         if (action === "upgrade_finish") {
           const roundId=String(body.roundId||"");
