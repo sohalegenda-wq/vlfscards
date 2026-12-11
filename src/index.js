@@ -4,6 +4,7 @@ const MENU = {
   keyboard: [
     [{ text: "Распаковать" }],
     [{ text: "Пенальти" }],
+    [{ text: "⚽ Играть" }, { text: "👥 Мой клуб" }],
     [{ text: "ПХ Клуб VLFS" }],
     [{ text: "Коллекция" }, { text: "Market" }],
     [{ text: "Моя статистика" }, { text: "Топ" }],
@@ -102,10 +103,15 @@ async function onMessage(m, env) {
   const chatId = m.chat.id;
   const userId = String(m.from.id);
   if (m.chat.type !== "private") {
+    const challenge = text.match(/^(?:пвп|\/pvp(?:@[a-z0-9_]+)?)\s+@?([a-z0-9_]{5,})$/i);
+    if (challenge) return createPvpChallenge(m, env, challenge[1]);
     const groupTrigger = lower.replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, "").trim();
     if (groupTrigger === "распаковать" || groupTrigger === "/pack") return openPack(m, env);
     return;
   }
+  if (lower === "⚽ играть" || lower === "играть" || lower === "/game" || lower === "/play" || lower === "👥 мой клуб" || lower === "мой клуб" || lower === "/club") return gameMenu(env, chatId, userId);
+  if (lower === "/lineup" || lower === "состав") return lineupMenu(env, chatId, userId);
+  if (lower === "/playbot") return playBot(env, chatId, userId);
   if (lower === "/id") return send(env, chatId, `Твой Telegram ID: <code>${userId}</code>`);
   if (lower === "/help") return send(env, chatId, "<b>VLFS Cards</b>\n/pack — открыть пак\n/penalty — серия пенальти\n/event — ПХ Клуб VLFS\n/collection — мои карточки\n/market — рынок\n/stats — статистика\n/top — таблица игроков\n/id — мой ID");
   if (lower.startsWith("/start") || lower === "меню" || lower === "menu") {
@@ -197,13 +203,14 @@ async function onCallback(q, env) {
   const data = q.data || "";
   const msg = q.message;
   if (!msg || !q.from) return;
-  if (msg.chat.type !== "private") {
-    await tg(env, "answerCallbackQuery", { callback_query_id: q.id, text: "Игры доступны в личке бота." });
+  if (msg.chat.type !== "private" && !data.startsWith("pvp:")) {
+    await tg(env, "answerCallbackQuery", { callback_query_id: q.id, text: "Эта кнопка работает в личке бота." });
     return;
   }
   await ensureUser(q.from, env);
   await tg(env, "answerCallbackQuery", { callback_query_id: q.id });
   const fake = { chat: msg.chat, from: q.from, message_id: msg.message_id };
+  if (data.startsWith("pvp:")) return handlePvpCallback(q, env);
   if (data.startsWith("adm:")) {
     if (!isAdmin(q.from.id,env)) return send(env,msg.chat.id,"Нет доступа.");
     const a=data.slice(4);
@@ -217,6 +224,12 @@ async function onCallback(q, env) {
     if(a==="bonusmenu") return bonusAllMenu(env,msg.chat.id);
     if(a.startsWith("bonusall:")) return grantAllBonus(env,msg.chat.id,Number(a.split(":")[1]));
   }
+  if (data.startsWith("club:")) return chooseClub(env, msg.chat.id, String(q.from.id), Number(data.split(":")[1]));
+  if (data === "game:bot") return playBot(env, msg.chat.id, String(q.from.id));
+  if (data === "game:lineup") return lineupMenu(env, msg.chat.id, String(q.from.id));
+  if (data === "game:back") return gameMenu(env, msg.chat.id, String(q.from.id));
+  if (data.startsWith("lineup:toggle:")) return toggleLineupPlayer(env, msg.chat.id, String(q.from.id), Number(data.split(":")[2]));
+  if (data === "game:clubs") return showClubChoices(env,msg.chat.id);
   if (data === "open") return openPack(fake, env);
   if (data === "penalty") return startPenalty(fake, env);
   if (data.startsWith("ph:")) return holidayAction(env, msg.chat.id, String(q.from.id), data.slice(3));
@@ -541,4 +554,109 @@ async function phChat(env,chatId,p){
 }
 async function phFinalChoice(env,chatId){
  return send(env,chatId,"<b>ПХ Клуб VLFS · двор</b>\n\n<b>Голд:</b> У нас два варианта: или играем, или слушаем их спор до рассвета.\n<b>Шарк:</b> Я за третий вариант.\n<b>Кракен:</b> Его нет.\n<b>Шарк:</b> Вот поэтому у вас и нет фантазии.\n\nЧто делать?",{reply_markup:kb([[{text:"Раздать метлы и сыграть матч",callback_data:"ph:choice:match"}],[{text:"Орать друг на друга до утра",callback_data:"ph:choice:yell"}],[{text:"Назначить бутылку капитаном",callback_data:"ph:choice:bottle"}]])});
+}
+
+
+const GAME_CLUBS=["Токио","Спортинг","Академика","Exeter City","Геррерос","Osaka","Stoke","AS Montreval","Ararat"];
+const gameKb=(rows)=>kb(rows);
+async function showClubChoices(env,chatId){
+ const rows=[];for(let i=0;i<GAME_CLUBS.length;i+=2)rows.push(GAME_CLUBS.slice(i,i+2).map((name,j)=>({text:name,callback_data:"club:"+(i+j)})));
+ return send(env,chatId,"Выбери клуб:",{reply_markup:gameKb(rows)});
+}
+async function gameMenu(env,chatId,uid){
+ const p=await env.DB.prepare("SELECT club,lineup_json FROM pvp_profiles WHERE telegram_id=?").bind(uid).first();
+ if(!p)return showClubChoices(env,chatId);
+ const lineup=JSON.parse(p.lineup_json||"[]"),avg=await lineupAverage(env,lineup);
+ return send(env,chatId,"⚽ <b>VLFS MATCH</b>\n\nКлуб: <b>"+esc(p.club)+"</b>\nИгроков: <b>"+lineup.length+"/11</b>\nСила состава: <b>"+avg+"</b>\n\nВыбирай режим:",{reply_markup:gameKb([[{text:"🤖 Матч против бота",callback_data:"game:bot"}],[{text:"🧩 Настроить состав",callback_data:"game:lineup"}],[{text:"🔄 Сменить клуб",callback_data:"game:clubs"}]])});
+}
+async function chooseClub(env,chatId,uid,index){
+ if(!Number.isInteger(index)||index<0||index>=GAME_CLUBS.length)return;
+ const club=GAME_CLUBS[index],r=await env.DB.prepare("SELECT id,position FROM cards WHERE club=? AND active=1 ORDER BY rating DESC,id").bind(club).all();
+ if(!r.results?.length)return send(env,chatId,"У этого клуба пока нет игроков.");
+ const gk=r.results.filter(x=>/ВРТ|GK/i.test(x.position)),out=r.results.filter(x=>!gk.some(g=>g.id===x.id));
+ const lineup=[...gk.slice(0,1),...out].slice(0,11).map(x=>x.id);
+ await env.DB.prepare("INSERT INTO pvp_profiles (telegram_id,club,lineup_json,updated_at) VALUES (?,?,?,?) ON CONFLICT(telegram_id) DO UPDATE SET club=excluded.club,lineup_json=excluded.lineup_json,updated_at=excluded.updated_at").bind(uid,club,JSON.stringify(lineup),Math.floor(Date.now()/1000)).run();
+ return gameMenu(env,chatId,uid);
+}
+async function lineupAverage(env,lineup){
+ if(!lineup.length)return 0;
+ const r=await env.DB.prepare("SELECT AVG(rating) avg FROM cards WHERE id IN ("+lineup.map(()=>"?").join(",")+")").bind(...lineup).first();
+ return Math.round(r?.avg||0);
+}
+async function lineupMenu(env,chatId,uid){
+ const p=await env.DB.prepare("SELECT club,lineup_json FROM pvp_profiles WHERE telegram_id=?").bind(uid).first();
+ if(!p)return gameMenu(env,chatId,uid);
+ const selected=JSON.parse(p.lineup_json||"[]"),r=await env.DB.prepare("SELECT id,name,position,rating FROM cards WHERE club=? AND active=1 ORDER BY rating DESC,id").bind(p.club).all();
+ const buttons=r.results.map(x=>[{text:(selected.includes(x.id)?"✅ ":"▫️ ")+x.name+" · "+x.position+" ("+x.rating+")",callback_data:"lineup:toggle:"+x.id}]);
+ buttons.push([{text:"⬅️ Назад",callback_data:"game:back"}]);
+ return send(env,chatId,"🧩 <b>СОСТАВ "+esc(p.club)+"</b>\n\nВыбрано: <b>"+selected.length+"/11</b>\nНажми на игрока, чтобы добавить или убрать. Минимум 7 для матча.",{reply_markup:gameKb(buttons)});
+}
+async function toggleLineupPlayer(env,chatId,uid,cardId){
+ const p=await env.DB.prepare("SELECT club,lineup_json FROM pvp_profiles WHERE telegram_id=?").bind(uid).first();
+ if(!p)return gameMenu(env,chatId,uid);
+ const x=await env.DB.prepare("SELECT id FROM cards WHERE id=? AND club=? AND active=1").bind(cardId,p.club).first();
+ if(!x)return send(env,chatId,"Игрок не найден.");
+ let a=JSON.parse(p.lineup_json||"[]");
+ if(a.includes(cardId))a=a.filter(v=>v!==cardId);
+ else{if(a.length>=11)return send(env,chatId,"Уже выбрано 11 игроков.");a.push(cardId);}
+ await env.DB.prepare("UPDATE pvp_profiles SET lineup_json=?,updated_at=? WHERE telegram_id=?").bind(JSON.stringify(a),Math.floor(Date.now()/1000),uid).run();
+ return lineupMenu(env,chatId,uid);
+}
+async function loadTeam(env,club,json){
+ const ids=JSON.parse(json||"[]");if(ids.length<7)throw Error("Нужно минимум 7 игроков.");
+ const r=await env.DB.prepare("SELECT id,name,position,rating FROM cards WHERE id IN ("+ids.map(()=>"?").join(",")+")").bind(...ids).all();
+ const map=new Map(r.results.map(x=>[x.id,x])),players=ids.map(id=>map.get(id)).filter(Boolean);
+ if(players.length<7)throw Error("Состав неполный.");
+ return {club,players,avg:Math.round(players.reduce((s,x)=>s+(x.rating||50),0)/players.length)};
+}
+function runMatch(home,away){
+ const att=x=>x.players.filter(p=>/НАП|ФРВ|ПВ|ЛВ|ПП|ЛП|ЦАП/i.test(p.position));
+ const def=x=>x.players.filter(p=>/ВРТ|GK|ЗЩ|ЦЗ|ПЗ|ЛЗ|ОП|ЦОП/i.test(p.position));
+ const av=(a,f)=>a.length?a.reduce((s,p)=>s+(p.rating||50),0)/a.length:f;
+ const ha=av(att(home),home.avg),aa=av(att(away),away.avg),hd=av(def(home),home.avg),ad=av(def(away),away.avg);
+ let hs=0,as=0,events=[];
+ for(let minute=3;minute<=90;minute+=3){
+  if(Math.random()<Math.max(.008,Math.min(.09,.027+(ha-ad)/700+(home.avg-away.avg)/1800))){hs++;const a=att(home),p=a.length?a[Math.floor(Math.random()*a.length)]:home.players[Math.floor(Math.random()*home.players.length)];events.push({minute,name:p.name,club:home.club});}
+  if(Math.random()<Math.max(.008,Math.min(.09,.027+(aa-hd)/700+(away.avg-home.avg)/1800))){as++;const a=att(away),p=a.length?a[Math.floor(Math.random()*a.length)]:away.players[Math.floor(Math.random()*away.players.length)];events.push({minute,name:p.name,club:away.club});}
+ }
+ events.sort((a,b)=>a.minute-b.minute);
+ const log=events.length?events.map(x=>x.minute+"' ⚽ "+esc(x.name)+" ("+esc(x.club)+")").join("\n"):"Голов не было. Защита сегодня решила поработать.";
+ const winner=hs>as?home.club:as>hs?away.club:"Ничья";
+ return {text:"🏁 <b>"+esc(home.club)+" "+hs+":"+as+" "+esc(away.club)+"</b>\n\n"+log+"\n\nСредняя сила: "+home.avg+" — "+away.avg+"\nРезультат: <b>"+esc(winner)+"</b>"};
+}
+async function playBot(env,chatId,uid){
+ const p=await env.DB.prepare("SELECT club,lineup_json FROM pvp_profiles WHERE telegram_id=?").bind(uid).first();
+ if(!p)return gameMenu(env,chatId,uid);
+ let home;try{home=await loadTeam(env,p.club,p.lineup_json);}catch{return send(env,chatId,"Для матча выбери минимум 7 игроков в составе.");}
+ const opts=GAME_CLUBS.filter(x=>x!==p.club),club=opts[Math.floor(Math.random()*opts.length)];
+ const r=await env.DB.prepare("SELECT id,name,position,rating FROM cards WHERE club=? AND active=1 ORDER BY rating DESC,id").bind(club).all();
+ const gk=r.results.filter(x=>/ВРТ|GK/i.test(x.position)).slice(0,1),out=r.results.filter(x=>!gk.some(g=>g.id===x.id));
+ const players=[...gk,...out].slice(0,11),away={club,players,avg:Math.round(players.reduce((s,x)=>s+(x.rating||50),0)/players.length)};
+ const result=runMatch(home,away);
+ return send(env,chatId,"🤖 <b>МАТЧ ПРОТИВ БОТА</b>\n\n"+result.text,{reply_markup:gameKb([[{text:"🔁 Ещё матч",callback_data:"game:bot"}],[{text:"🧩 Состав",callback_data:"game:lineup"}]])});
+}
+async function createPvpChallenge(m,env,username){
+ const uid=String(m.from.id),target=await env.DB.prepare("SELECT telegram_id,username,first_name FROM users WHERE username=? COLLATE NOCASE").bind(username.replace(/^@/,"")).first();
+ if(!target)return send(env,m.chat.id,"Игрок не найден. Пусть он сначала запустит @vlfscardsbot.");
+ if(String(target.telegram_id)===uid)return send(env,m.chat.id,"Нельзя вызвать самого себя.");
+ const [a,b]=await Promise.all([env.DB.prepare("SELECT club,lineup_json FROM pvp_profiles WHERE telegram_id=?").bind(uid).first(),env.DB.prepare("SELECT club,lineup_json FROM pvp_profiles WHERE telegram_id=?").bind(target.telegram_id).first()]);
+ if(!a||!b)return send(env,m.chat.id,"Для PvP оба игрока должны открыть бота и выбрать клуб через /game.");
+ if(JSON.parse(a.lineup_json).length<7||JSON.parse(b.lineup_json).length<7)return send(env,m.chat.id,"У одного из игроков меньше 7 игроков в составе.");
+ const r=await env.DB.prepare("INSERT INTO pvp_matches (chat_id,challenger_id,opponent_id,status,home_club,away_club,home_lineup,away_lineup,created_at) VALUES (?,?,?,'pending',?,?,?,?,?)").bind(String(m.chat.id),uid,String(target.telegram_id),a.club,b.club,a.lineup_json,b.lineup_json,Math.floor(Date.now()/1000)).run();
+ return send(env,m.chat.id,"⚔️ <b>ВЫЗОВ НА МАТЧ</b>\n\n"+esc(nameOf(m.from))+" вызывает "+esc(target.username?"@"+target.username:target.first_name||"игрок")+"!\n"+esc(a.club)+" против "+esc(b.club)+"\n\nПринимаешь?",{reply_markup:gameKb([[{text:"✅ Принять",callback_data:"pvp:accept:"+r.meta.last_row_id},{text:"❌ Отклонить",callback_data:"pvp:decline:"+r.meta.last_row_id}]])});
+}
+async function handlePvpCallback(q,env){
+ const z=(q.data||"").split(":"),action=z[1],id=Number(z[2]);
+ if(!Number.isInteger(id))return;
+ const m=await env.DB.prepare("SELECT * FROM pvp_matches WHERE id=? AND status='pending'").bind(id).first();
+ if(!m)return tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"Вызов уже недействителен."});
+ if(String(q.from.id)!==m.opponent_id)return tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"Этот вызов адресован другому игроку."});
+ if(action==="decline"){await env.DB.prepare("UPDATE pvp_matches SET status='declined' WHERE id=? AND status='pending'").bind(id).run();return send(env,m.chat_id,"❌ Вызов на матч отклонён.");}
+ if(action==="accept"){
+  const claim=await env.DB.prepare("UPDATE pvp_matches SET status='playing' WHERE id=? AND status='pending'").bind(id).run();if(!claim.meta?.changes)return;
+  const [h,a]=await Promise.all([loadTeam(env,m.home_club,m.home_lineup),loadTeam(env,m.away_club,m.away_lineup)]);
+  const result=runMatch(h,a);
+  await env.DB.prepare("UPDATE pvp_matches SET status='finished',result_text=?,finished_at=? WHERE id=?").bind(result.text,Math.floor(Date.now()/1000),id).run();
+  return send(env,m.chat_id,"⚽ <b>VLFS PvP · РЕЗУЛЬТАТ</b>\n\n"+result.text);
+ }
 }
