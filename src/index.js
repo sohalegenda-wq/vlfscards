@@ -2,6 +2,7 @@ const API = "https://api.telegram.org";
 const HOUR = 60 * 60;
 const MENU = {
   keyboard: [
+    [{ text: "🚀 Открыть VLFS", web_app: { url: "https://vlfs-cards.damal-mas123456789.workers.dev/app" } }],
     [{ text: "Распаковать" }],
     [{ text: "Пенальти" }],
     [{ text: "⚽ Играть" }, { text: "👥 Мой клуб" }],
