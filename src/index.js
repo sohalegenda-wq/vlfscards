@@ -396,8 +396,6 @@ async function openPack(m, env) {
     env.DB.prepare("UPDATE users SET points=points+?, packs_opened=packs_opened+1 WHERE telegram_id=?").bind(picked.points, uid),
     env.DB.prepare("INSERT INTO open_log (telegram_id, chat_id, card_id, points_awarded, opened_at) VALUES (?, ?, ?, ?, ?)").bind(uid, String(chatId), picked.id, picked.points, now)
   ]);
-  await ensureWinterProfile(env,uid);
-  await env.DB.prepare("UPDATE winter_profiles SET snowflakes=snowflakes+2,updated_at=? WHERE telegram_id=?").bind(nyTime(),uid).run();
   const current = await env.DB.prepare("SELECT points,bonus_spins FROM users WHERE telegram_id=?").bind(uid).first();
   const caption = `💥 <b>Вам выпал: ${esc(picked.name)}!</b>\n\n📦 Коллекция: «${esc(picked.collection)}»\n🏟 Клуб: ${esc(picked.club)}\n🎯 Позиция: ${esc(picked.position)}\n🎭 Внешность: ${esc(picked.appearance)}\n⭐ +${picked.points} очков (всего ${current.points})\n🎟 Бесплатных круток: ${current.bonus_spins || 0}\n\n${admin ? "♾️ Для администратора паки доступны без ограничений!" : usedBonus ? "🎟 Использована бонусная крутка!" : "⏳ Следующая попытка через час!"}`;
   return send(env, chatId, caption, { reply_markup: m.chat.type === "private" ? inlineMenu() : { remove_keyboard: true } });
@@ -627,7 +625,7 @@ const winterBack=()=>kb([[{text:"🎄 Зимний центр",callback_data:"wi
 async function winterHome(env,chatId,uid){
  const p=await ensureWinterProfile(env,uid),day=winterDay(),daily=p.last_daily===day;
  const missions=await env.DB.prepare("SELECT COUNT(*) n FROM winter_claims WHERE telegram_id=? AND day=?").bind(uid,day).first();
- return send(env,chatId,"❄️ <b>VLFS WINTER 2026</b>\n\nЗимний сезон открыт. Собирай снежинки, выполняй задания и забирай награды.\n\n❄️ Снежинки: <b>"+p.snowflakes+"</b>\n🔥 Серия входов: <b>"+p.streak+"</b> дней\n🎯 Заданий сегодня: <b>"+(missions?.n||0)+"/3</b>\n🎁 Ежедневный подарок: <b>"+(daily?"уже получен":"доступен")+"</b>\n\nЗа каждый открытый пак начисляется 2 снежинки.",{reply_markup:kb([[{text:daily?"✅ Подарок получен":"🎁 Забрать ежедневный подарок",callback_data:"winter:daily"}],[{text:"📋 Зимние задания",callback_data:"winter:missions"},{text:"🛍 Зимний магазин",callback_data:"winter:shop"}],[{text:"🏆 Рейтинг сезона",callback_data:"winter:top"}]])});
+ return send(env,chatId,"❄️ <b>VLFS WINTER 2026</b>\n\nЗимний сезон открыт. Собирай снежинки, выполняй задания и забирай награды.\n\n❄️ Снежинки: <b>"+p.snowflakes+"</b>\n🔥 Серия входов: <b>"+p.streak+"</b> дней\n🎯 Заданий сегодня: <b>"+(missions?.n||0)+"/2</b>\n🎁 Ежедневный подарок: <b>"+(daily?"уже получен":"доступен")+"</b>\n\nСнежинки можно получить за ежедневный вход и выполнение заданий.",{reply_markup:kb([[{text:daily?"✅ Подарок получен":"🎁 Забрать ежедневный подарок",callback_data:"winter:daily"}],[{text:"📋 Зимние задания",callback_data:"winter:missions"},{text:"🛍 Зимний магазин",callback_data:"winter:shop"}],[{text:"🏆 Рейтинг сезона",callback_data:"winter:top"}]])});
 }
 async function winterDaily(env,chatId,uid){
  const p=await ensureWinterProfile(env,uid),day=winterDay();
@@ -642,14 +640,13 @@ async function winterDaily(env,chatId,uid){
 async function winterMissions(env,chatId,uid){
  await ensureWinterProfile(env,uid);
  const day=winterDay(),start=winterDayStart();
- const [packs,owned,upgrades,claims]=await Promise.all([
-  env.DB.prepare("SELECT COUNT(*) n FROM open_log WHERE telegram_id=? AND opened_at>=?").bind(uid,start).first(),
+ const [owned,upgrades,claims]=await Promise.all([
   env.DB.prepare("SELECT COUNT(*) n FROM user_cards WHERE telegram_id=? AND quantity>0").bind(uid).first(),
   env.DB.prepare("SELECT COUNT(*) n FROM card_upgrades WHERE telegram_id=? AND updated_at>=?").bind(uid,start).first(),
   env.DB.prepare("SELECT mission_key FROM winter_claims WHERE telegram_id=? AND day=?").bind(uid,day).all()
  ]);
  const done=new Set((claims.results||[]).map(x=>x.mission_key));
- const items=[["pack","Открой хотя бы один пак",packs.n>0,10],["collection","Собери минимум 5 разных карточек",(owned.n||0)>=5,15],["upgrade","Проведи тренировку карточки",(upgrades.n||0)>0,15]];
+ const items=[["collection","Собери минимум 5 разных карточек",(owned.n||0)>=5,15],["upgrade","Проведи тренировку карточки",(upgrades.n||0)>0,15]];
  const lines=items.map(([key,title,ready,reward])=>(done.has(key)?"✅":ready?"🟢":"▫️")+" <b>"+title+"</b>\nНаграда: "+reward+" ❄️"+(done.has(key)?" · получено":ready?" · можно забрать":" · не выполнено")).join("\n\n");
  const buttons=items.filter(x=>x[2]&&!done.has(x[0])).map(x=>[{text:"Забрать: "+x[1],callback_data:"winter:mission:"+x[0]}]);
  buttons.push([{text:"⬅️ Назад",callback_data:"winter:home"}]);
@@ -658,7 +655,6 @@ async function winterMissions(env,chatId,uid){
 async function winterClaimMission(env,chatId,uid,key){
  const day=winterDay(),start=winterDayStart();
  const checks={
-  pack:["SELECT COUNT(*) n FROM open_log WHERE telegram_id=? AND opened_at>=?",[uid,start],10],
   collection:["SELECT COUNT(*) n FROM user_cards WHERE telegram_id=? AND quantity>0",[uid],15],
   upgrade:["SELECT COUNT(*) n FROM card_upgrades WHERE telegram_id=? AND updated_at>=?",[uid,start],15]
  };
@@ -673,15 +669,15 @@ async function winterClaimMission(env,chatId,uid,key){
 }
 async function winterShop(env,chatId,uid){
  const p=await ensureWinterProfile(env,uid);
- return send(env,chatId,"🛍 <b>ЗИМНИЙ МАГАЗИН</b>\n\nТвой баланс: <b>"+p.snowflakes+" ❄️</b>\n\n🎟 2 бонусные попытки · 15 ❄️\n🎟 5 бонусных попыток · 35 ❄️\n🎟 10 бонусных попыток · 60 ❄️",{reply_markup:kb([[{text:"2 попытки · 15 ❄️",callback_data:"winter:buy:15"},{text:"5 попыток · 35 ❄️",callback_data:"winter:buy:35"}],[{text:"10 попыток · 60 ❄️",callback_data:"winter:buy:60"}],[{text:"⬅️ Назад",callback_data:"winter:home"}]])});
+ return send(env,chatId,"🛍 <b>ЗИМНИЙ МАГАЗИН</b>\n\nТвой баланс: <b>"+p.snowflakes+" ❄️</b>\n\n⭐ 25 очков · 15 ❄️\n⭐ 70 очков · 35 ❄️\n⭐ 130 очков · 60 ❄️",{reply_markup:kb([[{text:"25 очков · 15 ❄️",callback_data:"winter:buy:15"},{text:"70 очков · 35 ❄️",callback_data:"winter:buy:35"}],[{text:"130 очков · 60 ❄️",callback_data:"winter:buy:60"}],[{text:"⬅️ Назад",callback_data:"winter:home"}]])});
 }
 async function winterBuy(env,chatId,uid,cost){
- const rewards={15:2,35:5,60:10},spins=rewards[cost];if(!spins)return;
+ const rewards={15:25,35:70,60:130},points=rewards[cost];if(!points)return;
  await ensureWinterProfile(env,uid);
  const r=await env.DB.prepare("UPDATE winter_profiles SET snowflakes=snowflakes-?,updated_at=? WHERE telegram_id=? AND snowflakes>=?").bind(cost,nyTime(),uid,cost).run();
  if(!r.meta?.changes)return send(env,chatId,"Не хватает снежинок.",{reply_markup:winterBack()});
- await env.DB.prepare("UPDATE users SET bonus_spins=bonus_spins+? WHERE telegram_id=?").bind(spins,uid).run();
- return send(env,chatId,"🎟 Покупка завершена. Начислено <b>"+spins+" бонусных попыток</b>.",{reply_markup:winterBack()});
+ await env.DB.prepare("UPDATE users SET points=points+? WHERE telegram_id=?").bind(points,uid).run();
+ return send(env,chatId,"⭐ Покупка завершена. Начислено <b>"+points+" очков</b>.",{reply_markup:winterBack()});
 }
 async function winterTop(env,chatId){
  const r=await env.DB.prepare("SELECT w.snowflakes,u.username,u.first_name FROM winter_profiles w LEFT JOIN users u ON u.telegram_id=w.telegram_id ORDER BY w.snowflakes DESC,w.streak DESC LIMIT 10").all();
