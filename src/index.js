@@ -19,11 +19,11 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/app") {
-      const cacheKey = new Request(new URL("/__miniapp_v7", url.origin).toString(), { method: "GET" });
+      const cacheKey = new Request(new URL("/__miniapp_v8", url.origin).toString(), { method: "GET" });
       const cache = caches.default;
       let app = await cache.match(cacheKey);
       if (!app) {
-        const upstream = await fetch("https://raw.githubusercontent.com/sohalegenda-wq/vlfscards/main/miniapp.html?vc=c206020163cc6073bba731dc9cc48abb773786a8", { cf: { cacheTtl: 300, cacheEverything: true } });
+        const upstream = await fetch("https://raw.githubusercontent.com/sohalegenda-wq/vlfscards/main/miniapp.html?vc=1045fe913ab595bb63b77f5134ea8058f23ee410", { cf: { cacheTtl: 300, cacheEverything: true } });
         if (!upstream.ok) return new Response("Mini App temporarily unavailable", { status: 502 });
         app = new Response(upstream.body, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300" } });
         ctx.waitUntil(cache.put(cacheKey, app.clone()));
