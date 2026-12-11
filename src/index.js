@@ -124,7 +124,10 @@ async function verifyWebAppUser(initData, botToken) {
   const authDate=Number(params.get("auth_date")||0);
   if(!hash || !/^[a-f0-9]{64}$/i.test(hash) || !authDate || Math.floor(Date.now()/1000)-authDate>86400 || authDate>Math.floor(Date.now()/1000)+60) return null;
   params.delete("hash");
-  const check=[...params.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>`${k}=${v}`).join("\n");
+  // Telegram may include an Ed25519 "signature" field alongside the bot-token hash.
+  // It is not part of the HMAC data-check string.
+  params.delete("signature");
+  const check=[...params.entries()].sort(([a],[b])=>a < b ? -1 : a > b ? 1 : 0).map(([k,v])=>`${k}=${v}`).join("\n");
   const enc=new TextEncoder();
   const botKey=await crypto.subtle.importKey("raw",enc.encode(botToken),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
   const secret=await crypto.subtle.sign("HMAC",botKey,enc.encode("WebAppData"));
