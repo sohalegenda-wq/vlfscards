@@ -271,39 +271,63 @@ async function onMessage(m, env) {
 async function announce(m,env){
  const uid=String(m.from.id),chatId=m.chat.id;
  if(!isAdmin(uid,env)) return send(env,chatId,"Команда доступна только администраторам.");
- const raw=(m.caption||m.text||"").trim();
+ const raw=String(m.caption||m.text||"").trim();
  const match=raw.match(/^\/announce(?:@[a-z0-9_]+)?\s+(all|users|chats)(?:\s+([\s\S]*))?$/i);
- if(!match)return send(env,chatId,"Формат:\\n<code>/announce all Текст</code>\\n<code>/announce users Текст</code>\\n<code>/announce chats Текст</code>\\n\\nПрикрепи фото/видео к команде с подписью или ответь командой на фото/видео.");
+ if(!match)return send(env,chatId,"Формат:\n<code>/announce all Текст</code>\n<code>/announce users Текст</code>\n<code>/announce chats Текст</code>\n\nФото/видео прикрепи к команде или ответь командой на медиа.");
  const target=match[1].toLowerCase(),body=(match[2]||"").trim();
  const mediaMessage=(m.photo||m.video)?m:((m.reply_to_message?.photo||m.reply_to_message?.video)?m.reply_to_message:null);
  if(!body&&!mediaMessage)return send(env,chatId,"Добавь текст или прикрепи фото/видео.");
- if(body.length>3500)return send(env,chatId,"Максимум 3500 символов.");
- const users=target==="chats"?[]:(await env.DB.prepare("SELECT telegram_id AS id FROM users").all()).results||[];
- const chats=target==="users"?[]:(await env.DB.prepare("SELECT chat_id AS id FROM bot_chats WHERE active=1").all()).results||[];
+ if(body.length>(mediaMessage?900:3500))return send(env,chatId,mediaMessage?"Для фото/видео подпись должна быть не длиннее 900 символов.":"Максимум 3500 символов.");
+ let users=[],chats=[];
+ try{
+  if(target!=="chats")users=(await env.DB.prepare("SELECT telegram_id AS id FROM users").all()).results||[];
+  if(target!=="users")chats=(await env.DB.prepare("SELECT chat_id AS id FROM bot_chats WHERE active=1").all()).results||[];
+ }catch(e){
+  console.error("Broadcast database error",e?.stack||e);
+  return send(env,chatId,"Не удалось получить список получателей из базы данных. Проверь таблицы users и bot_chats.");
+ }
  const recipients=[...new Set([...users.map(x=>String(x.id)),...chats.map(x=>String(x.id))])];
- if(!recipients.length)return send(env,chatId,"Получателей пока нет.");
- await send(env,chatId,"Рассылка запущена. Получателей: "+recipients.length+".");
- let sent=0,failed=0,blocked=0;
- const caption="📢 <b>ОБЪЯВЛЕНИЕ VLFS</b>"+(body?"\\n\\n"+esc(body):"");
+ if(!recipients.length)return send(env,chatId,"Получателей пока нет. Пользователи должны запустить бота, а группы написать ему хотя бы одно сообщение.");
+ let media=null;
+ if(mediaMessage){
+  if(mediaMessage.photo?.length)media={type:"photo",file_id:mediaMessage.photo[mediaMessage.photo.length-1].file_id};
+  else if(mediaMessage.video?.file_id)media={type:"video",file_id:mediaMessage.video.file_id};
+  if(!media)return send(env,chatId,"Не удалось определить фото или видео. Прикрепи медиа ещё раз.");
+ }
+ const caption="📢 <b>ОБЪЯВЛЕНИЕ VLFS</b>"+(body?"\n\n"+esc(body):"");
+ await send(env,chatId,"📨 Рассылка запущена.\nПолучателей: <b>"+recipients.length+"</b>.\nТип: <b>"+(media?media.type:"текст")+"</b>.");
+ let sent=0,failed=0,blocked=0,firstErrors=[];
  for(const id of recipients){
   try{
-   const result=mediaMessage
-    ?await tg(env,"copyMessage",{chat_id:id,from_chat_id:mediaMessage.chat.id,message_id:mediaMessage.message_id,...(body?{caption,parse_mode:"HTML"}:{})})
-    :await tg(env,"sendMessage",{chat_id:id,text:caption,parse_mode:"HTML",disable_web_page_preview:true});
+   let result;
+   if(media){
+    result=await tg(env,media.type==="photo"?"sendPhoto":"sendVideo",{
+     chat_id:id,[media.type]:media.file_id,caption,parse_mode:"HTML"
+    });
+   }else{
+    result=await tg(env,"sendMessage",{chat_id:id,text:caption,parse_mode:"HTML",disable_web_page_preview:true});
+   }
    if(result?.ok)sent++;
    else{
     failed++;
-    const desc=String(result?.description||"").toLowerCase();
-    if(desc.includes("blocked")||desc.includes("chat not found")||desc.includes("deactivated")){
+    const desc=String(result?.description||"Telegram API error");
+    if(firstErrors.length<3)firstErrors.push(desc);
+    const lower=desc.toLowerCase();
+    if(lower.includes("blocked")||lower.includes("chat not found")||lower.includes("deactivated")||lower.includes("bot was kicked")){
      blocked++;
      await env.DB.prepare("UPDATE bot_chats SET active=0 WHERE chat_id=?").bind(id).run().catch(()=>{});
     }
    }
-  }catch(e){failed++;console.error("Broadcast recipient failed",id,e?.message||e);}
+  }catch(e){
+   failed++;
+   if(firstErrors.length<3)firstErrors.push(String(e?.message||e));
+   console.error("Broadcast recipient failed",id,e?.stack||e);
+  }
   await new Promise(resolve=>setTimeout(resolve,45));
  }
- return send(env,chatId,"Рассылка завершена.\\nДоставлено: <b>"+sent+"</b>\\nОшибок: <b>"+failed+"</b>\\nНедоступные получатели: <b>"+blocked+"</b>");
+ return send(env,chatId,"✅ <b>Рассылка завершена</b>\n\nПолучателей: <b>"+recipients.length+"</b>\nДоставлено: <b>"+sent+"</b>\nОшибок: <b>"+failed+"</b>\nНедоступные чаты: <b>"+blocked+"</b>"+(firstErrors.length?"\n\nПервые ошибки:\n"+firstErrors.map(esc).join("\n"):""));
 }
+
 async function broadcastStats(m,env){
  if(!isAdmin(m.from.id,env))return send(env,m.chat.id,"Команда доступна только администраторам.");
  const u=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
