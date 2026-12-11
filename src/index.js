@@ -186,7 +186,7 @@ async function onMessage(m, env) {
   await ensureUser(m.from, env);
   await env.DB.prepare("INSERT INTO bot_chats (chat_id,chat_type,title,active,updated_at) VALUES (?,?,?,1,?) ON CONFLICT(chat_id) DO UPDATE SET chat_type=excluded.chat_type,title=excluded.title,active=1,updated_at=excluded.updated_at")
     .bind(String(m.chat.id),m.chat.type||"unknown",m.chat.title||[m.chat.first_name,m.chat.last_name].filter(Boolean).join(" ")||m.chat.username||null,Math.floor(Date.now()/1000)).run();
-  const rawText = (m.text || "").trim();
+  const rawText = (m.text || m.caption || "").trim();
   const text = rawText.replace(/^\/([a-z0-9_]+)@[a-z0-9_]+/i, "/$1");
   m = { ...m, text };
   const lower = text.toLowerCase();
