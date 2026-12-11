@@ -24,7 +24,7 @@
 <nav><button class="active" data-tab="home" onclick="go('home')"><span>⌂</span>Главная</button><button data-tab="collection" onclick="go('collection')"><span>▤</span>Коллекция</button><button data-tab="shop" onclick="go('shop')"><span>▣</span>Магазин</button><button data-tab="games" onclick="go('games')"><span>Ⅱ</span>Играть</button><button data-tab="profile" onclick="go('profile')"><span>○</span>Профиль</button></nav>
 <script>
 const tg=window.Telegram?.WebApp;tg?.ready();tg?.expand();tg?.setHeaderColor?.('#090b0e');tg?.setBackgroundColor?.('#090b0e');
-const telegramUser=tg?.initDataUnsafe?.user;if(telegramUser?.id){document.getElementById('profileId').textContent='Telegram ID: '+telegramUser.id;document.getElementById('name').textContent=telegramUser.first_name||'игрок';document.getElementById('profileName').textContent=telegramUser.first_name||'Игрок';document.getElementById('homeName').textContent=telegramUser.first_name||'Игрок';}
+const telegramUser=tg?.initDataUnsafe?.user;if(telegramUser){const displayName=telegramUser.username?'@'+telegramUser.username:(telegramUser.first_name||'игрок');document.getElementById('name').textContent=displayName;document.getElementById('profileName').textContent=displayName;document.getElementById('homeName').textContent=displayName;}
 let appData={cards:[],user:null},round=null,startedAt=0,anim=null;
 const $=id=>document.getElementById(id);
 async function api(action,extra={}){const res=await fetch('/api',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action,initData:tg?.initData||'',...extra})});const data=await res.json();if(!res.ok||!data.ok)throw new Error(data.error||'Ошибка запроса');return data}
