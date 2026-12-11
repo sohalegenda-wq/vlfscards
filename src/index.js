@@ -16,6 +16,10 @@ const MENU = {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (request.method === "GET" && url.pathname === "/app") {
+      const app = await fetch("https://raw.githubusercontent.com/sohalegenda-wq/vlfscards/main/miniapp.html", { cf: { cacheTtl: 60, cacheEverything: true } });
+      return new Response(app.body, { status: app.status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=60" } });
+    }
     if (request.method === "GET" && url.pathname === "/") {
       return Response.json({ ok: true, service: "VLFS - Cards", bot: "@vlfscardsbot", database: Boolean(env.DB), tokenConfigured: Boolean(env.BOT_TOKEN) });
     }
@@ -100,6 +104,10 @@ async function onMessage(m, env) {
   const text = rawText.replace(/^\/([a-z0-9_]+)@[a-z0-9_]+/i, "/$1");
   m = { ...m, text };
   const lower = text.toLowerCase();
+  if (m.web_app_data?.data) {
+    try { const action = JSON.parse(m.web_app_data.data).action; if (action === "open_pack") return openPack(m, env); if (action === "penalty") return startPenalty(m, env); } catch (e) { console.error("Mini App data error", e); }
+    return;
+  }
   const chatId = m.chat.id;
   const userId = String(m.from.id);
   if (m.chat.type !== "private") {
