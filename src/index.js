@@ -263,7 +263,7 @@ async function announce(m,env){
  const uid=String(m.from.id),chatId=m.chat.id;
  if(!isAdmin(uid,env)) return send(env,chatId,"Команда доступна только администраторам.");
  const raw=(m.caption||m.text||"").trim();
- const match=raw.match(/^\\/announce(?:@[a-z0-9_]+)?\\s+(all|users|chats)(?:\\s+([\\s\\S]*))?$/i);
+ const match=raw.match(/^\/announce(?:@[a-z0-9_]+)?\s+(all|users|chats)(?:\s+([\s\S]*))?$/i);
  if(!match)return send(env,chatId,"Формат:\\n<code>/announce all Текст</code>\\n<code>/announce users Текст</code>\\n<code>/announce chats Текст</code>\\n\\nПрикрепи фото/видео к команде с подписью или ответь командой на фото/видео.");
  const target=match[1].toLowerCase(),body=(match[2]||"").trim();
  const mediaMessage=(m.photo||m.video)?m:((m.reply_to_message?.photo||m.reply_to_message?.video)?m.reply_to_message:null);
