@@ -110,20 +110,22 @@ export default {
 };
 
 async function verifyWebAppUser(initData, botToken) {
-  if(!initData || typeof initData!=="string") return null;
+  if(!initData || typeof initData!=="string" || !botToken) return null;
   const params=new URLSearchParams(initData);
   const hash=params.get("hash");
   const authDate=Number(params.get("auth_date")||0);
-  if(!hash || !authDate || Math.floor(Date.now()/1000)-authDate>86400) return null;
+  if(!hash || !/^[a-f0-9]{64}$/i.test(hash) || !authDate || Math.floor(Date.now()/1000)-authDate>86400 || authDate>Math.floor(Date.now()/1000)+60) return null;
   params.delete("hash");
   const check=[...params.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>`${k}=${v}`).join("\n");
   const enc=new TextEncoder();
-  const key=await crypto.subtle.importKey("raw",enc.encode("WebAppData"),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
-  const secret=await crypto.subtle.sign("HMAC",key,enc.encode(botToken));
-  const hkey=await crypto.subtle.importKey("raw",secret,{name:"HMAC",hash:"SHA-256"},false,["sign"]);
-  const signature=new Uint8Array(await crypto.subtle.sign("HMAC",hkey,enc.encode(check)));
+  const botKey=await crypto.subtle.importKey("raw",enc.encode(botToken),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  const secret=await crypto.subtle.sign("HMAC",botKey,enc.encode("WebAppData"));
+  const dataKey=await crypto.subtle.importKey("raw",secret,{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  const signature=new Uint8Array(await crypto.subtle.sign("HMAC",dataKey,enc.encode(check)));
   const expected=[...signature].map(x=>x.toString(16).padStart(2,"0")).join("");
-  if(expected.length!==hash.length || ![...expected].every((x,i)=>x===hash[i])) return null;
+  let diff=0;
+  for(let i=0;i<64;i++) diff|=expected.charCodeAt(i)^hash.toLowerCase().charCodeAt(i);
+  if(diff!==0) return null;
   try{return JSON.parse(params.get("user")||"null");}catch{return null;}
 }
 async function tg(env, method, body) {
