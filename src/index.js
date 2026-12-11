@@ -107,6 +107,7 @@ async function onMessage(m, env) {
     if (challenge) return createPvpChallenge(m, env, challenge[1] || challenge[2] || challenge[3]);
     const groupTrigger = lower.replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, "").trim();
     if (groupTrigger === "распаковать" || groupTrigger === "/pack") return openPack(m, env);
+    if (m.text && !m.text.startsWith("/")) return groupAiReply(m,env);
     return;
   }
   if (lower === "⚽ играть" || lower === "играть" || lower === "/game" || lower === "/play" || lower === "👥 мой клуб" || lower === "мой клуб" || lower === "/club") return gameMenu(env, chatId, userId);
@@ -564,10 +565,14 @@ async function showClubChoices(env,chatId){
  return send(env,chatId,"Выбери клуб:",{reply_markup:gameKb(rows)});
 }
 async function gameMenu(env,chatId,uid){
- const p=await env.DB.prepare("SELECT club,lineup_json FROM pvp_profiles WHERE telegram_id=?").bind(uid).first();
- if(!p)return showClubChoices(env,chatId);
+ let p=await env.DB.prepare("SELECT club,lineup_json FROM pvp_profiles WHERE telegram_id=?").bind(uid).first();
+ if(!p){
+  await env.DB.prepare("INSERT INTO pvp_profiles (telegram_id,club,lineup_json,updated_at) VALUES (?,'Моя команда','[]',?)").bind(uid,Math.floor(Date.now()/1000)).run();
+  p={club:"Моя команда",lineup_json:"[]"};
+ }
  const lineup=JSON.parse(p.lineup_json||"[]"),avg=await lineupAverage(env,lineup);
- return send(env,chatId,"⚽ <b>VLFS MATCH</b>\n\nКлуб: <b>"+esc(p.club)+"</b>\nИгроков: <b>"+lineup.length+"/11</b>\nСила состава: <b>"+avg+"</b>\n\nВыбирай режим:",{reply_markup:gameKb([[{text:"🤖 Матч против бота",callback_data:"game:bot"}],[{text:"🧩 Настроить состав",callback_data:"game:lineup"}],[{text:"🔄 Сменить клуб",callback_data:"game:clubs"}]])});
+ const owned=await env.DB.prepare("SELECT COUNT(*) n FROM user_cards WHERE telegram_id=? AND quantity>0").bind(uid).first();
+ return send(env,chatId,"⚽ <b>VLFS MATCH</b>\n\nКоманда: <b>"+esc(p.club)+"</b>\nТвои карточки: <b>"+(owned?.n||0)+"</b>\nВ составе: <b>"+lineup.length+"/11</b>\nСила состава: <b>"+avg+"</b>\n\nСобирай состав из своей коллекции:",{reply_markup:gameKb([[{text:"🧩 Собрать состав",callback_data:"game:lineup"}],[{text:"🤖 Матч против бота",callback_data:"game:bot"}]])});
 }
 async function chooseClub(env,chatId,uid,index){
  if(!Number.isInteger(index)||index<0||index>=GAME_CLUBS.length)return;
@@ -586,15 +591,15 @@ async function lineupAverage(env,lineup){
 async function lineupMenu(env,chatId,uid){
  const p=await env.DB.prepare("SELECT club,lineup_json FROM pvp_profiles WHERE telegram_id=?").bind(uid).first();
  if(!p)return gameMenu(env,chatId,uid);
- const selected=JSON.parse(p.lineup_json||"[]"),r=await env.DB.prepare("SELECT id,name,position,rating FROM cards WHERE club=? AND active=1 ORDER BY rating DESC,id").bind(p.club).all();
+ const selected=JSON.parse(p.lineup_json||"[]"),r=await env.DB.prepare("SELECT c.id,c.name,c.position,c.rating,uc.quantity FROM user_cards uc JOIN cards c ON c.id=uc.card_id WHERE uc.telegram_id=? AND uc.quantity>0 AND c.active=1 ORDER BY c.rating DESC,c.name").bind(uid).all();
  const buttons=r.results.map(x=>[{text:(selected.includes(x.id)?"✅ ":"▫️ ")+x.name+" · "+x.position+" ("+x.rating+")",callback_data:"lineup:toggle:"+x.id}]);
  buttons.push([{text:"⬅️ Назад",callback_data:"game:back"}]);
- return send(env,chatId,"🧩 <b>СОСТАВ "+esc(p.club)+"</b>\n\nВыбрано: <b>"+selected.length+"/11</b>\nНажми на игрока, чтобы добавить или убрать. Минимум 7 для матча.",{reply_markup:gameKb(buttons)});
+ return send(env,chatId,"🧩 <b>ТВОЯ КОМАНДА</b>\n\nКарточки берутся только из твоей коллекции.\nВыбрано: <b>"+selected.length+"/11</b>\nНажимай на игрока, чтобы добавить или убрать. Минимум 7 для матча.",{reply_markup:gameKb(buttons)});
 }
 async function toggleLineupPlayer(env,chatId,uid,cardId){
  const p=await env.DB.prepare("SELECT club,lineup_json FROM pvp_profiles WHERE telegram_id=?").bind(uid).first();
  if(!p)return gameMenu(env,chatId,uid);
- const x=await env.DB.prepare("SELECT id FROM cards WHERE id=? AND club=? AND active=1").bind(cardId,p.club).first();
+ const x=await env.DB.prepare("SELECT c.id FROM cards c JOIN user_cards uc ON uc.card_id=c.id WHERE c.id=? AND uc.telegram_id=? AND uc.quantity>0 AND c.active=1").bind(cardId,uid).first();
  if(!x)return send(env,chatId,"Игрок не найден.");
  let a=JSON.parse(p.lineup_json||"[]");
  if(a.includes(cardId))a=a.filter(v=>v!==cardId);
@@ -628,10 +633,10 @@ async function playBot(env,chatId,uid){
  const p=await env.DB.prepare("SELECT club,lineup_json FROM pvp_profiles WHERE telegram_id=?").bind(uid).first();
  if(!p)return gameMenu(env,chatId,uid);
  let home;try{home=await loadTeam(env,p.club,p.lineup_json);}catch{return send(env,chatId,"Для матча выбери минимум 7 игроков в составе.");}
- const opts=GAME_CLUBS.filter(x=>x!==p.club),club=opts[Math.floor(Math.random()*opts.length)];
- const r=await env.DB.prepare("SELECT id,name,position,rating FROM cards WHERE club=? AND active=1 ORDER BY rating DESC,id").bind(club).all();
- const gk=r.results.filter(x=>/ВРТ|GK/i.test(x.position)).slice(0,1),out=r.results.filter(x=>!gk.some(g=>g.id===x.id));
- const players=[...gk,...out].slice(0,11),away={club,players,avg:Math.round(players.reduce((s,x)=>s+(x.rating||50),0)/players.length)};
+ const r=await env.DB.prepare("SELECT id,name,position,rating FROM cards WHERE active=1 ORDER BY RANDOM() LIMIT 11").all();
+ const players=r.results||[];
+ if(players.length<7)return send(env,chatId,"В базе пока недостаточно карточек для соперника.");
+ const away={club:"VLFS Bot",players,avg:Math.round(players.reduce((s,x)=>s+(x.rating||50),0)/players.length)};
  const result=runMatch(home,away);
  return send(env,chatId,"🤖 <b>МАТЧ ПРОТИВ БОТА</b>\n\n"+result.text,{reply_markup:gameKb([[{text:"🔁 Ещё матч",callback_data:"game:bot"}],[{text:"🧩 Состав",callback_data:"game:lineup"}]])});
 }
@@ -640,8 +645,12 @@ async function createPvpChallenge(m,env,username){
  if(!target)return send(env,m.chat.id,"Игрок не найден. Пусть он сначала запустит @vlfscardsbot.");
  if(String(target.telegram_id)===uid)return send(env,m.chat.id,"Нельзя вызвать самого себя.");
  const [a,b]=await Promise.all([env.DB.prepare("SELECT club,lineup_json FROM pvp_profiles WHERE telegram_id=?").bind(uid).first(),env.DB.prepare("SELECT club,lineup_json FROM pvp_profiles WHERE telegram_id=?").bind(target.telegram_id).first()]);
- if(!a||!b)return send(env,m.chat.id,"Для PvP оба игрока должны открыть бота и выбрать клуб через /game.");
- if(JSON.parse(a.lineup_json).length<7||JSON.parse(b.lineup_json).length<7)return send(env,m.chat.id,"У одного из игроков меньше 7 игроков в составе.");
+ if(!a||!b)return send(env,m.chat.id,"Оба игрока должны открыть бота и собрать личный состав из коллекции через /game.");
+ const idsA=JSON.parse(a.lineup_json||"[]"),idsB=JSON.parse(b.lineup_json||"[]");
+ if(idsA.length<7||idsB.length<7)return send(env,m.chat.id,"У одного из игроков меньше 7 карточек в составе.");
+ const ownA=await env.DB.prepare("SELECT COUNT(*) n FROM user_cards WHERE telegram_id=? AND quantity>0 AND card_id IN ("+idsA.map(()=>"?").join(",")+")").bind(uid,...idsA).first();
+ const ownB=await env.DB.prepare("SELECT COUNT(*) n FROM user_cards WHERE telegram_id=? AND quantity>0 AND card_id IN ("+idsB.map(()=>"?").join(",")+")").bind(String(target.telegram_id),...idsB).first();
+ if((ownA?.n||0)!==idsA.length||(ownB?.n||0)!==idsB.length)return send(env,m.chat.id,"У одного игрока в составе есть карточки, которых уже нет в коллекции. Обновите состав.");
  const r=await env.DB.prepare("INSERT INTO pvp_matches (chat_id,challenger_id,opponent_id,status,home_club,away_club,home_lineup,away_lineup,created_at) VALUES (?,?,?,'pending',?,?,?,?,?)").bind(String(m.chat.id),uid,String(target.telegram_id),a.club,b.club,a.lineup_json,b.lineup_json,Math.floor(Date.now()/1000)).run();
  return send(env,m.chat.id,"⚔️ <b>ВЫЗОВ НА МАТЧ</b>\n\n"+esc(nameOf(m.from))+" вызывает "+esc(target.username?"@"+target.username:target.first_name||"игрок")+"!\n"+esc(a.club)+" против "+esc(b.club)+"\n\nПринимаешь?",{reply_markup:gameKb([[{text:"✅ Принять",callback_data:"pvp:accept:"+r.meta.last_row_id},{text:"❌ Отклонить",callback_data:"pvp:decline:"+r.meta.last_row_id}]])});
 }
@@ -653,10 +662,39 @@ async function handlePvpCallback(q,env){
  if(String(q.from.id)!==m.opponent_id)return tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"Этот вызов адресован другому игроку."});
  if(action==="decline"){await env.DB.prepare("UPDATE pvp_matches SET status='declined' WHERE id=? AND status='pending'").bind(id).run();return send(env,m.chat_id,"❌ Вызов на матч отклонён.");}
  if(action==="accept"){
+  const idsH=JSON.parse(m.home_lineup||"[]"),idsA=JSON.parse(m.away_lineup||"[]");
+  const ownH=await env.DB.prepare("SELECT COUNT(*) n FROM user_cards WHERE telegram_id=? AND quantity>0 AND card_id IN ("+idsH.map(()=>"?").join(",")+")").bind(m.challenger_id,...idsH).first();
+  const ownA=await env.DB.prepare("SELECT COUNT(*) n FROM user_cards WHERE telegram_id=? AND quantity>0 AND card_id IN ("+idsA.map(()=>"?").join(",")+")").bind(m.opponent_id,...idsA).first();
+  if((ownH?.n||0)!==idsH.length||(ownA?.n||0)!==idsA.length)return send(env,m.chat_id,"Матч отменён: один из составов изменился, карточки больше не принадлежат владельцу.");
   const claim=await env.DB.prepare("UPDATE pvp_matches SET status='playing' WHERE id=? AND status='pending'").bind(id).run();if(!claim.meta?.changes)return;
   const [h,a]=await Promise.all([loadTeam(env,m.home_club,m.home_lineup),loadTeam(env,m.away_club,m.away_lineup)]);
   const result=runMatch(h,a);
   await env.DB.prepare("UPDATE pvp_matches SET status='finished',result_text=?,finished_at=? WHERE id=?").bind(result.text,Math.floor(Date.now()/1000),id).run();
   return send(env,m.chat_id,"⚽ <b>VLFS PvP · РЕЗУЛЬТАТ</b>\n\n"+result.text);
  }
+}
+
+
+async function groupAiReply(m,env){
+ if(!env.GEMINI_API_KEY)return;
+ const chat=String(m.chat.id),now=Math.floor(Date.now()/1000);
+ const state=await env.DB.prepare("SELECT last_reply_at,history_json FROM ai_chat_state WHERE chat_id=?").bind(chat).first();
+ if(state?.last_reply_at&&now-state.last_reply_at<30)return;
+ const claim=await env.DB.prepare("INSERT INTO ai_chat_state (chat_id,last_reply_at,history_json) VALUES (?,?, '[]') ON CONFLICT(chat_id) DO UPDATE SET last_reply_at=excluded.last_reply_at WHERE ai_chat_state.last_reply_at IS NULL OR ai_chat_state.last_reply_at<=?")
+  .bind(chat,now,now-30).run();
+ if(!claim.meta?.changes)return;
+ let history=[];try{history=JSON.parse(state?.history_json||"[]");}catch{}
+ const who=m.from.username?"@"+m.from.username:nameOf(m.from);
+ const contents=[...history,{role:"user",parts:[{text:who+": "+String(m.text||"").slice(0,1200)}]}];
+ const payload={system_instruction:{parts:[{text:"Ты — AI-собеседник футбольного сообщества VLFS в общем Telegram-чате. Общайся на русском коротко и естественно. Обсуждай футбол, клубы, карточки, матчи, мемы и обычные темы. Не выдавай себя за человека, не выдумывай факты или результаты. Отвечай по последнему сообщению, обычно 1-3 предложения. Не оскорбляй участников."}]},contents,generationConfig:{temperature:0.85,maxOutputTokens:180}};
+ try{
+  const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key="+encodeURIComponent(env.GEMINI_API_KEY),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)});
+  const data=await response.json();
+  if(!response.ok){console.error("Gemini error",response.status,data?.error?.message);return;}
+  const answer=data?.candidates?.[0]?.content?.parts?.map(x=>x.text||"").join("").trim();
+  if(!answer)return;
+  const next=[...contents,{role:"model",parts:[{text:answer}]}].slice(-10);
+  await env.DB.prepare("UPDATE ai_chat_state SET history_json=? WHERE chat_id=?").bind(JSON.stringify(next),chat).run();
+  return send(env,m.chat.id,esc(answer),{reply_to_message_id:m.message_id,allow_sending_without_reply:true});
+ }catch(e){console.error("Gemini request failed",e?.message||e);}
 }
