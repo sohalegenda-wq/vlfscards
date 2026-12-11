@@ -262,22 +262,25 @@ async function onMessage(m, env) {
 async function announce(m,env){
  const uid=String(m.from.id),chatId=m.chat.id;
  if(!isAdmin(uid,env)) return send(env,chatId,"Команда доступна только администраторам.");
- const raw=(m.text||"").trim();
- const match=raw.match(/^\/announce(?:@[a-z0-9_]+)?\s+(all|users|chats)\s+([\s\S]+)$/i);
- if(!match) return send(env,chatId,"Формат:\n<code>/announce all Текст</code>\n<code>/announce users Текст</code>\n<code>/announce chats Текст</code>\n\nРассылка уйдёт всем сохранённым получателям. Личные сообщения дойдут только тем, кто уже запускал бота.");
- const target=match[1].toLowerCase(),body=match[2].trim();
- if(!body) return send(env,chatId,"Добавь текст объявления.");
- if(body.length>3500) return send(env,chatId,"Слишком длинное объявление. Максимум 3500 символов.");
+ const raw=(m.caption||m.text||"").trim();
+ const match=raw.match(/^\\/announce(?:@[a-z0-9_]+)?\\s+(all|users|chats)(?:\\s+([\\s\\S]*))?$/i);
+ if(!match)return send(env,chatId,"Формат:\\n<code>/announce all Текст</code>\\n<code>/announce users Текст</code>\\n<code>/announce chats Текст</code>\\n\\nПрикрепи фото/видео к команде с подписью или ответь командой на фото/видео.");
+ const target=match[1].toLowerCase(),body=(match[2]||"").trim();
+ const mediaMessage=(m.photo||m.video)?m:((m.reply_to_message?.photo||m.reply_to_message?.video)?m.reply_to_message:null);
+ if(!body&&!mediaMessage)return send(env,chatId,"Добавь текст или прикрепи фото/видео.");
+ if(body.length>3500)return send(env,chatId,"Максимум 3500 символов.");
  const users=target==="chats"?[]:(await env.DB.prepare("SELECT telegram_id AS id FROM users").all()).results||[];
  const chats=target==="users"?[]:(await env.DB.prepare("SELECT chat_id AS id FROM bot_chats WHERE active=1").all()).results||[];
  const recipients=[...new Set([...users.map(x=>String(x.id)),...chats.map(x=>String(x.id))])];
  if(!recipients.length)return send(env,chatId,"Получателей пока нет.");
- await send(env,chatId,"Рассылка запущена. Получателей: "+recipients.length+". Итог пришлю отдельным сообщением.");
+ await send(env,chatId,"Рассылка запущена. Получателей: "+recipients.length+".");
  let sent=0,failed=0,blocked=0;
- const announcement="📢 <b>ОБЪЯВЛЕНИЕ VLFS</b>\n\n"+esc(body);
+ const caption="📢 <b>ОБЪЯВЛЕНИЕ VLFS</b>"+(body?"\\n\\n"+esc(body):"");
  for(const id of recipients){
   try{
-   const result=await tg(env,"sendMessage",{chat_id:id,text:announcement,parse_mode:"HTML",disable_web_page_preview:true});
+   const result=mediaMessage
+    ?await tg(env,"copyMessage",{chat_id:id,from_chat_id:mediaMessage.chat.id,message_id:mediaMessage.message_id,...(body?{caption,parse_mode:"HTML"}:{})})
+    :await tg(env,"sendMessage",{chat_id:id,text:caption,parse_mode:"HTML",disable_web_page_preview:true});
    if(result?.ok)sent++;
    else{
     failed++;
@@ -290,7 +293,7 @@ async function announce(m,env){
   }catch(e){failed++;console.error("Broadcast recipient failed",id,e?.message||e);}
   await new Promise(resolve=>setTimeout(resolve,45));
  }
- return send(env,chatId,"Рассылка завершена.\nДоставлено: <b>"+sent+"</b>\nОшибок: <b>"+failed+"</b>\nНедоступные получатели: <b>"+blocked+"</b>");
+ return send(env,chatId,"Рассылка завершена.\\nДоставлено: <b>"+sent+"</b>\\nОшибок: <b>"+failed+"</b>\\nНедоступные получатели: <b>"+blocked+"</b>");
 }
 async function broadcastStats(m,env){
  if(!isAdmin(m.from.id,env))return send(env,m.chat.id,"Команда доступна только администраторам.");
