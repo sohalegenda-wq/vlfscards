@@ -107,7 +107,12 @@ async function onMessage(m, env) {
     if (challenge) return createPvpChallenge(m, env, challenge[1] || challenge[2] || challenge[3]);
     const groupTrigger = lower.replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, "").trim();
     if (groupTrigger === "распаковать" || groupTrigger === "/pack") return openPack(m, env);
-    if (m.text && !m.text.startsWith("/")) return groupAiReply(m,env);
+    const addressed = text.match(/^влфс\s+бот[,:!?.\s-]*(.*)$/i);
+    if (addressed) {
+      const prompt = addressed[1].trim();
+      if (!prompt) return send(env, chatId, "Я здесь. Напиши после «ВЛФС Бот» свой вопрос или сообщение.");
+      return groupAiReply({ ...m, text: prompt }, env);
+    }
     return;
   }
   if (lower === "⚽ играть" || lower === "играть" || lower === "/game" || lower === "/play" || lower === "👥 мой клуб" || lower === "мой клуб" || lower === "/club") return gameMenu(env, chatId, userId);
@@ -676,13 +681,9 @@ async function handlePvpCallback(q,env){
 
 
 async function groupAiReply(m,env){
- if(!env.GEMINI_API_KEY)return;
- const chat=String(m.chat.id),now=Math.floor(Date.now()/1000);
- const state=await env.DB.prepare("SELECT last_reply_at,history_json FROM ai_chat_state WHERE chat_id=?").bind(chat).first();
- if(state?.last_reply_at&&now-state.last_reply_at<30)return;
- const claim=await env.DB.prepare("INSERT INTO ai_chat_state (chat_id,last_reply_at,history_json) VALUES (?,?, '[]') ON CONFLICT(chat_id) DO UPDATE SET last_reply_at=excluded.last_reply_at WHERE ai_chat_state.last_reply_at IS NULL OR ai_chat_state.last_reply_at<=?")
-  .bind(chat,now,now-30).run();
- if(!claim.meta?.changes)return;
+ if(!env.GEMINI_API_KEY)return send(env,m.chat.id,"ИИ пока не подключён. Администратору нужно добавить GEMINI_API_KEY в секреты Worker.");
+ const chat=String(m.chat.id);
+ const state=await env.DB.prepare("SELECT history_json FROM ai_chat_state WHERE chat_id=?").bind(chat).first();
  let history=[];try{history=JSON.parse(state?.history_json||"[]");}catch{}
  const who=m.from.username?"@"+m.from.username:nameOf(m.from);
  const contents=[...history,{role:"user",parts:[{text:who+": "+String(m.text||"").slice(0,1200)}]}];
@@ -690,11 +691,11 @@ async function groupAiReply(m,env){
  try{
   const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key="+encodeURIComponent(env.GEMINI_API_KEY),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)});
   const data=await response.json();
-  if(!response.ok){console.error("Gemini error",response.status,data?.error?.message);return;}
+  if(!response.ok){console.error("Gemini error",response.status,data?.error?.message);return send(env,m.chat.id,"Не получилось получить ответ от ИИ. Попробуй чуть позже.");}
   const answer=data?.candidates?.[0]?.content?.parts?.map(x=>x.text||"").join("").trim();
   if(!answer)return;
   const next=[...contents,{role:"model",parts:[{text:answer}]}].slice(-10);
-  await env.DB.prepare("UPDATE ai_chat_state SET history_json=? WHERE chat_id=?").bind(JSON.stringify(next),chat).run();
+  await env.DB.prepare("INSERT INTO ai_chat_state (chat_id,last_reply_at,history_json) VALUES (?,NULL,?) ON CONFLICT(chat_id) DO UPDATE SET history_json=excluded.history_json").bind(chat,JSON.stringify(next)).run();
   return send(env,m.chat.id,esc(answer),{reply_to_message_id:m.message_id,allow_sending_without_reply:true});
- }catch(e){console.error("Gemini request failed",e?.message||e);}
+ }catch(e){console.error("Gemini request failed",e?.message||e);return send(env,m.chat.id,"Сейчас не удалось связаться с ИИ. Попробуй ещё раз.");}
 }
