@@ -18,7 +18,7 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/app") {
-      const cacheKey = new Request(new URL("/__miniapp_v3", url.origin).toString(), { method: "GET" });
+      const cacheKey = new Request(new URL("/__miniapp_v4", url.origin).toString(), { method: "GET" });
       const cache = caches.default;
       let app = await cache.match(cacheKey);
       if (!app) {
