@@ -18,8 +18,16 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/app") {
-      const app = await fetch("https://raw.githubusercontent.com/sohalegenda-wq/vlfscards/main/miniapp.html", { cf: { cacheTtl: 60, cacheEverything: true } });
-      return new Response(app.body, { status: app.status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=60" } });
+      const cacheKey = new Request(new URL("/__miniapp_v3", url.origin).toString(), { method: "GET" });
+      const cache = caches.default;
+      let app = await cache.match(cacheKey);
+      if (!app) {
+        const upstream = await fetch("https://raw.githubusercontent.com/sohalegenda-wq/vlfscards/main/miniapp.html", { cf: { cacheTtl: 300, cacheEverything: true } });
+        if (!upstream.ok) return new Response("Mini App temporarily unavailable", { status: 502 });
+        app = new Response(upstream.body, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300" } });
+        ctx.waitUntil(cache.put(cacheKey, app.clone()));
+      }
+      return new Response(app.body, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, no-cache, must-revalidate" } });
     }
     if (request.method === "POST" && url.pathname === "/api") {
       if (!env.BOT_TOKEN || !env.DB) return Response.json({ ok:false, error:"Сервис временно недоступен." },{status:503});
