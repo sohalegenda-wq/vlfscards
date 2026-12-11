@@ -43,7 +43,7 @@ export default {
             env.DB.prepare("SELECT points,packs_opened FROM users WHERE telegram_id=?").bind(uid).first(),
             env.DB.prepare("SELECT c.id,c.name,c.club,c.position,c.rating,uc.quantity,COALESCE(x.level,1) AS level,COALESCE(x.xp,0) AS xp FROM user_cards uc JOIN cards c ON c.id=uc.card_id LEFT JOIN card_upgrades x ON x.telegram_id=uc.telegram_id AND x.card_id=uc.card_id WHERE uc.telegram_id=? AND uc.quantity>0 ORDER BY c.name").bind(uid).all()
           ]);
-          return Response.json({ok:true,user:{id:uid,name:user.first_name||"Игрок",points:u?.points||0,packs:u?.packs_opened||0},cards:cards.results||[]});
+          return Response.json({ok:true,user:{username:user.username||null,name:user.username?"@"+user.username:(user.first_name||"Игрок"),points:u?.points||0,packs:u?.packs_opened||0},cards:cards.results||[]});
         }
         if (action === "bot_action") {
           const m={from:user,chat:{id:user.id,type:"private"},message_id:0};
