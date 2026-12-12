@@ -2,7 +2,6 @@ const API = "https://api.telegram.org";
 const HOUR = 60 * 60;
 const MENU = {
   keyboard: [
-    [{ text: "🚀 Открыть VLFS", web_app: { url: "https://vlfs-cards.damal-mas123456789.workers.dev/app" } }],
     [{ text: "Распаковать" }],
     [{ text: "Пенальти" }],
     [{ text: "⚽ Играть" }, { text: "👥 Мой клуб" }],
@@ -18,76 +17,7 @@ const MENU = {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    if (request.method === "GET" && url.pathname === "/app") {
-      const cacheKey = new Request(new URL("/__miniapp_v8", url.origin).toString(), { method: "GET" });
-      const cache = caches.default;
-      let app = await cache.match(cacheKey);
-      if (!app) {
-        const upstream = await fetch("https://raw.githubusercontent.com/sohalegenda-wq/vlfscards/main/miniapp.html?vc=1045fe913ab595bb63b77f5134ea8058f23ee410", { cf: { cacheTtl: 300, cacheEverything: true } });
-        if (!upstream.ok) return new Response("Mini App temporarily unavailable", { status: 502 });
-        app = new Response(upstream.body, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300" } });
-        ctx.waitUntil(cache.put(cacheKey, app.clone()));
-      }
-      return new Response(app.body, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store, no-cache, must-revalidate" } });
-    }
-    if (request.method === "POST" && url.pathname === "/api") {
-      if (!env.BOT_TOKEN || !env.DB) return Response.json({ ok:false, error:"Сервис временно недоступен." },{status:503});
-      try {
-        const body = await request.json();
-        const user = await verifyWebAppUser(body.initData, env.BOT_TOKEN);
-        if (!user) return Response.json({ok:false,error:"Не удалось подтвердить Telegram-сессию. Закрой и заново открой Mini App."},{status:401});
-        await ensureUser(user,env);
-        const action = String(body.action || "bootstrap");
-        const uid = String(user.id);
-        if (action === "bootstrap") {
-          const [u,cards] = await Promise.all([
-            env.DB.prepare("SELECT points,packs_opened FROM users WHERE telegram_id=?").bind(uid).first(),
-            env.DB.prepare("SELECT c.id,c.name,c.club,c.position,c.rating,uc.quantity,COALESCE(x.level,1) AS level,COALESCE(x.xp,0) AS xp FROM user_cards uc JOIN cards c ON c.id=uc.card_id LEFT JOIN card_upgrades x ON x.telegram_id=uc.telegram_id AND x.card_id=uc.card_id WHERE uc.telegram_id=? AND uc.quantity>0 ORDER BY c.name").bind(uid).all()
-          ]);
-          return Response.json({ok:true,user:{username:user.username||null,name:user.username?"@"+user.username:(user.first_name||"Игрок"),points:u?.points||0,packs:u?.packs_opened||0},cards:cards.results||[]});
-        }
-        if (action === "bot_action") {
-          const m={from:user,chat:{id:user.id,type:"private"},message_id:0};
-          if(body.command==="open_pack") await openPack(m,env);
-          else if(body.command==="penalty") await startPenalty(m,env);
-          else if(body.command==="market") await market(env,user.id,uid);
-          else if(body.command==="playbot") await playBot(env,user.id,uid);
-          else if(body.command==="winter") await winterHome(env,user.id,uid);
-          else if(body.command==="winterdaily") await winterDaily(env,user.id,uid);
-          else if(body.command==="wintermissions") await winterMissions(env,user.id,uid);
-          else return Response.json({ok:false,error:"Неизвестное действие."},{status:400});
-          return Response.json({ok:true,message:"Команда отправлена в чат с ботом."});
-        }
-        if (action === "upgrade_start") {
-          const cardId=Number(body.cardId);
-          const owned=await env.DB.prepare("SELECT 1 AS ok FROM user_cards WHERE telegram_id=? AND card_id=? AND quantity>0").bind(uid,cardId).first();
-          if(!owned) return Response.json({ok:false,error:"Этой карточки нет в твоей коллекции."},{status:403});
-          const roundId=crypto.randomUUID();
-          const target=650+Math.floor(Math.random()*1050);
-          const now=Math.floor(Date.now()/1000);
-          await env.DB.prepare("INSERT INTO upgrade_rounds(round_id,telegram_id,card_id,target_ms,created_at) VALUES(?,?,?,?,?)").bind(roundId,uid,cardId,target,now).run();
-          return Response.json({ok:true,roundId,duration:2200,zoneStart:Math.max(0,Math.min(96,(target-135)/2200*96)),zoneWidth:270/2200*96});
-        }
-        if (action === "upgrade_finish") {
-          const roundId=String(body.roundId||"");
-          const elapsed=Math.max(0,Math.min(10000,Number(body.elapsedMs)||0));
-          const round=await env.DB.prepare("SELECT * FROM upgrade_rounds WHERE round_id=? AND telegram_id=?").bind(roundId,uid).first();
-          if(!round || Math.floor(Date.now()/1000)-round.created_at>30) return Response.json({ok:false,error:"Раунд истёк. Запусти новый."},{status:400});
-          await env.DB.prepare("DELETE FROM upgrade_rounds WHERE round_id=?").bind(roundId).run();
-          const difference=Math.abs(elapsed-round.target_ms);
-          const success=difference<=135;
-          const previous=await env.DB.prepare("SELECT level,xp FROM card_upgrades WHERE telegram_id=? AND card_id=?").bind(uid,round.card_id).first();
-          let level=previous?.level||1, xp=previous?.xp||0;
-          if(success){xp++;if(xp>=3){level++;xp=0;}}
-          await env.DB.prepare("INSERT INTO card_upgrades(telegram_id,card_id,level,xp,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(telegram_id,card_id) DO UPDATE SET level=excluded.level,xp=excluded.xp,updated_at=excluded.updated_at").bind(uid,round.card_id,level,xp,Math.floor(Date.now()/1000)).run();
-          return Response.json({ok:true,success,difference,level,xp,needed:3,message:success?(level>(previous?.level||1)?"Уровень карточки повышен!":"+1 тренировочный опыт"):"Мимо. Попробуй ещё раз."});
-        }
-        return Response.json({ok:false,error:"Неизвестное действие."},{status:400});
-      } catch(error) {
-        console.error("Mini App API error",error?.stack||error);
-        return Response.json({ok:false,error:"Ошибка сервера. Попробуй ещё раз."},{status:500});
-      }
-    }
+    if (url.pathname === "/app" || url.pathname === "/api") return new Response("Mini App отключён", { status: 404 });
     if (request.method === "GET" && url.pathname === "/") {
       return Response.json({ ok: true, service: "VLFS - Cards", bot: "@vlfscardsbot", database: Boolean(env.DB), tokenConfigured: Boolean(env.BOT_TOKEN) });
     }
