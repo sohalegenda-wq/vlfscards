@@ -134,6 +134,8 @@ async function onMessage(m, env) {
     if (lower === "/cupcreate") return cupCreate(m,env);
     if (lower === "/cupdraw") return cupDraw(m,env);
     if (lower === "/cupplay") return cupPlay(m,env);
+  if (lower.startsWith("/cupreward")) return cupReward(m,env);
+    if (lower.startsWith("/cupreward")) return cupReward(m,env);
     if (lower === "/cup") return cupPanel(env,chatId,userId);
     const challenge = text.match(/^(?:пвп\s+@?([a-z0-9_]{5,})|\/pvp(?:@[a-z0-9_]+)?\s+@?([a-z0-9_]{5,})|@([a-z0-9_]{5,})\s+пвп)$/i);
     if (challenge) return createPvpChallenge(m, env, challenge[1] || challenge[2] || challenge[3]);
@@ -383,7 +385,8 @@ async function cupSetup(env){
  "CREATE TABLE IF NOT EXISTS cup_entries(tournament_id INTEGER NOT NULL,user_id TEXT NOT NULL,display_name TEXT NOT NULL,club TEXT NOT NULL,lineup_json TEXT NOT NULL,joined_at INTEGER NOT NULL,PRIMARY KEY(tournament_id,user_id))",
  "CREATE TABLE IF NOT EXISTS cup_matches(id INTEGER PRIMARY KEY AUTOINCREMENT,tournament_id INTEGER NOT NULL,round INTEGER NOT NULL,slot INTEGER NOT NULL,home_user TEXT NOT NULL,away_user TEXT NOT NULL,home_name TEXT NOT NULL,away_name TEXT NOT NULL,home_club TEXT NOT NULL,away_club TEXT NOT NULL,home_lineup TEXT NOT NULL,away_lineup TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'scheduled',winner_id TEXT,result_text TEXT)",
  "CREATE TABLE IF NOT EXISTS cup_votes(tournament_id INTEGER NOT NULL,round INTEGER NOT NULL,user_id TEXT NOT NULL,voted_for TEXT NOT NULL,PRIMARY KEY(tournament_id,round,user_id))",
- "CREATE TABLE IF NOT EXISTS cup_predictions(match_id INTEGER NOT NULL,user_id TEXT NOT NULL,predicted_winner TEXT NOT NULL,PRIMARY KEY(match_id,user_id))"
+ "CREATE TABLE IF NOT EXISTS cup_predictions(match_id INTEGER NOT NULL,user_id TEXT NOT NULL,predicted_winner TEXT NOT NULL,PRIMARY KEY(match_id,user_id))",
+ "CREATE TABLE IF NOT EXISTS cup_rewards(tournament_id INTEGER PRIMARY KEY,card_id INTEGER NOT NULL)"
  ];for(const q of ddl)await env.DB.prepare(q).run();
 }
 async function cupCurrent(env){await cupSetup(env);return env.DB.prepare("SELECT * FROM cup_tournaments WHERE status IN ('registration','running') ORDER BY id DESC LIMIT 1").first();}
@@ -425,6 +428,15 @@ async function cupDraw(m,env){
  const fixtures=await env.DB.prepare("SELECT * FROM cup_matches WHERE tournament_id=? AND round=1 ORDER BY slot").bind(t.id).all();const buttons=fixtures.results.map(x=>[{text:x.home_name.slice(0,18),callback_data:"cup:pred:"+x.id+":"+x.home_user},{text:x.away_name.slice(0,18),callback_data:"cup:pred:"+x.id+":"+x.away_user}]);
  return send(env,t.chat_id,"🎲 <b>NIGHT CUP · ЖЕРЕБЬЁВКА</b>\n\n"+a.map((x,i)=>(i+1)+". "+esc(x.display_name)+" · "+esc(x.club)).join("\n")+"\n\nСетка 1/8 финала готова. Прогнозируй победителя каждой пары кнопками ниже. Запуск матчей: /cupplay",{reply_markup:kb(buttons)});
 }
+
+async function cupReward(m,env){
+ if(!isAdmin(m.from.id,env))return send(env,m.chat.id,"Нет доступа.");
+ const t=await cupCurrent(env);if(!t)return send(env,m.chat.id,"Сначала создай турнир командой /cupcreate.");
+ const id=Number((m.text||"").trim().split(/\\s+/)[1]);if(!Number.isInteger(id)||id<1)return send(env,m.chat.id,"Формат: /cupreward ID_КАРТОЧКИ");
+ const card=await env.DB.prepare("SELECT id,name FROM cards WHERE id=? AND active=1").bind(id).first();if(!card)return send(env,m.chat.id,"Активная карточка с таким ID не найдена.");
+ await env.DB.prepare("INSERT INTO cup_rewards(tournament_id,card_id) VALUES(?,?) ON CONFLICT(tournament_id) DO UPDATE SET card_id=excluded.card_id").bind(t.id,id).run();
+ return send(env,m.chat.id,"Награда NIGHT CUP установлена: <b>"+esc(card.name)+"</b> (#"+id+"). Чемпион получит эту карточку.");
+}
 async function cupPlay(m,env){
  if(!isAdmin(m.from.id,env))return send(env,m.chat.id,"Нет доступа.");const t=await cupCurrent(env);if(!t||t.status!=="running")return send(env,m.chat.id,"Нет активного турнира.");
  const ms=await env.DB.prepare("SELECT * FROM cup_matches WHERE tournament_id=? AND round=? AND status='scheduled' ORDER BY slot").bind(t.id,t.round).all();if(!ms.results.length)return send(env,m.chat.id,"В этом раунде нет ожидающих матчей.");
@@ -439,7 +451,7 @@ async function cupPlay(m,env){
  }
  const remaining=await env.DB.prepare("SELECT COUNT(*) n FROM cup_matches WHERE tournament_id=? AND round=? AND status!='finished'").bind(t.id,t.round).first();if(remaining.n)return send(env,m.chat.id,"Не все матчи раунда завершились.");
  const done=await env.DB.prepare("SELECT * FROM cup_matches WHERE tournament_id=? AND round=? ORDER BY slot").bind(t.id,t.round).all();
- if(t.round===4){const x=done.results[0],champ=x.winner_id===x.home_user?x.home_name:x.away_name;await env.DB.prepare("UPDATE cup_tournaments SET status='finished',finished_at=? WHERE id=?").bind(Math.floor(Date.now()/1000),t.id).run();await send(env,t.chat_id,"🏆 <b>NIGHT CUP ЗАВЕРШЁН</b>\n\nЧемпион: <b>"+esc(champ)+"</b>!\n\n16 мест. Один чемпион.");}
+ if(t.round===4){const x=done.results[0],champId=x.winner_id,champ=x.winner_id===x.home_user?x.home_name:x.away_name;await env.DB.prepare("UPDATE cup_tournaments SET status='finished',finished_at=? WHERE id=?").bind(Math.floor(Date.now()/1000),t.id).run();const reward=await env.DB.prepare("SELECT card_id FROM cup_rewards WHERE tournament_id=?").bind(t.id).first();let rewardText="";if(reward){await env.DB.prepare("INSERT INTO user_cards(telegram_id,card_id,quantity) VALUES(?,?,1) ON CONFLICT(telegram_id,card_id) DO UPDATE SET quantity=quantity+1").bind(champId,reward.card_id).run();const card=await env.DB.prepare("SELECT name FROM cards WHERE id=?").bind(reward.card_id).first();rewardText="\\n\\nЭксклюзивная награда: <b>"+esc(card?.name||("карточка #"+reward.card_id))+"</b>."; }await send(env,t.chat_id,"🏆 <b>NIGHT CUP ЗАВЕРШЁН</b>\\n\\nЧемпион: <b>"+esc(champ)+"</b>!"+rewardText+"\\n\\n16 мест. Один чемпион.");}
  else{const next=t.round+1,st=[];for(let i=0;i<done.results.length;i+=2){const winners=[];for(const x of done.results.slice(i,i+2)){const id=x.winner_id;const e=await env.DB.prepare("SELECT * FROM cup_entries WHERE tournament_id=? AND user_id=?").bind(t.id,id).first();if(e)winners.push(e);}if(winners.length===2){const h=winners[0],v=winners[1];st.push(env.DB.prepare("INSERT INTO cup_matches(tournament_id,round,slot,home_user,away_user,home_name,away_name,home_club,away_club,home_lineup,away_lineup) VALUES(?,?,?,?,?,?,?,?,?,?,?)").bind(t.id,next,i/2+1,h.user_id,v.user_id,h.display_name,v.display_name,h.club,v.club,h.lineup_json,v.lineup_json));}}
  st.push(env.DB.prepare("UPDATE cup_tournaments SET round=? WHERE id=?").bind(next,t.id));await env.DB.batch(st);await send(env,t.chat_id,"🏆 <b>NIGHT CUP · "+(["","","1/4 ФИНАЛА","ПОЛУФИНАЛ","ФИНАЛ"][next])+"</b>\n\nСледующий этап сформирован. Матчи запускаются командой /cupplay.");}
  return send(env,m.chat.id,"Раунд обработан. Сетка обновлена.");
