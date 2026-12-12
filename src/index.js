@@ -432,7 +432,7 @@ async function cupDraw(m,env){
 async function cupReward(m,env){
  if(!isAdmin(m.from.id,env))return send(env,m.chat.id,"Нет доступа.");
  const t=await cupCurrent(env);if(!t)return send(env,m.chat.id,"Сначала создай турнир командой /cupcreate.");
- const id=Number((m.text||"").trim().split(/\\s+/)[1]);if(!Number.isInteger(id)||id<1)return send(env,m.chat.id,"Формат: /cupreward ID_КАРТОЧКИ");
+ const id=Number((m.text||"").trim().split(/\s+/)[1]);if(!Number.isInteger(id)||id<1)return send(env,m.chat.id,"Формат: /cupreward ID_КАРТОЧКИ");
  const card=await env.DB.prepare("SELECT id,name FROM cards WHERE id=? AND active=1").bind(id).first();if(!card)return send(env,m.chat.id,"Активная карточка с таким ID не найдена.");
  await env.DB.prepare("INSERT INTO cup_rewards(tournament_id,card_id) VALUES(?,?) ON CONFLICT(tournament_id) DO UPDATE SET card_id=excluded.card_id").bind(t.id,id).run();
  return send(env,m.chat.id,"Награда NIGHT CUP установлена: <b>"+esc(card.name)+"</b> (#"+id+"). Чемпион получит эту карточку.");
