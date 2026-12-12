@@ -217,7 +217,7 @@ async function onMessage(m, env) {
   if (lower === "/lineup" || lower === "состав") return lineupMenu(env, chatId, userId);
   if (lower === "/playbot") return playBot(env, chatId, userId);
   if (lower === "/id") return send(env, chatId, `Твой Telegram ID: <code>${userId}</code>`);
-  if (lower === "/help") return send(env, chatId, "<b>VLFS Cards</b>\n/pack — открыть пак\n/penalty — серия пенальти\n/winter — зимний сезон, подарки и задания\n/event — ПХ Клуб VLFS\n/collection — мои карточки\n/market — рынок\n/stats — статистика\n/top — таблица игроков\n/id — мой ID\n/game — выбрать клуб и играть\n/lineup — настроить состав\n/playbot — матч против бота\nВ группе: /pvp @username — вызвать на матч");
+  if (lower === "/help") return send(env, chatId, "<b>VLFS Cards</b>\n/pack — открыть пак\n/promo КОД — активировать промокод\n/penalty — серия пенальти\n/winter — зимний сезон, подарки и задания\n/event — ПХ Клуб VLFS\n/collection — мои карточки\n/market — рынок\n/stats — статистика\n/top — таблица игроков\n/id — мой ID\n/game — выбрать клуб и играть\n/lineup — настроить состав\n/playbot — матч против бота\nВ группе: /pvp @username — вызвать на матч");
   if (lower.startsWith("/start") || lower === "меню" || lower === "menu") {
     return send(env, chatId, `<b>VLFS Cards</b>\n\nЗдесь можно собирать карточки игроков, обмениваться ими и открывать паки.\n\nОдин бесплатный пак доступен каждый час.`, mainKeyboard());
   }
@@ -251,6 +251,10 @@ async function onMessage(m, env) {
     return adminMenu(env, chatId);
   }
   if (lower.startsWith("/announce")) return announce(m,env);
+  if (lower.startsWith("/promo ")) return redeemPromo(m,env);
+  if (lower === "/promocodes") return listPromoCodes(m,env);
+  if (lower.startsWith("/promocreate")) return createPromoCode(m,env);
+  if (lower.startsWith("/promodelete ")) return deactivatePromoCode(m,env);
   if (lower === "/broadcaststats") return broadcastStats(m,env);
   if (lower === "/adminstats") return adminStats(m,env);
   if (lower === "/eventstats") return eventStats(m,env);
@@ -266,6 +270,53 @@ async function onMessage(m, env) {
   if (lower.startsWith("/setchance ")) return setChance(m, env);
   if (lower.startsWith("/give ")) return giveCard(m, env);
   if (lower === "/requests") return listRequests(m, env);
+}
+
+
+async function createPromoCode(m,env){
+ if(!await adminOnly(m,env))return;
+ const p=(m.text||"").trim().split(/\s+/),code=String(p[1]||"").toUpperCase(),type=String(p[2]||"").toLowerCase();
+ const amount=Number(p[3]),limit=Number(p[4]),hours=p[5]===undefined?null:Number(p[5]);
+ if(!/^[A-Z0-9_-]{3,24}$/.test(code)||!["points","spins"].includes(type)||!Number.isInteger(amount)||amount<1||amount>100000||!Number.isInteger(limit)||limit<0||limit>1000000||(hours!==null&&(!Number.isInteger(hours)||hours<1||hours>8760)))
+  return send(env,m.chat.id,"Формат: <code>/promocreate КОД points|spins КОЛИЧЕСТВО ЛИМИТ [ЧАСЫ]</code>\nПример: <code>/promocreate VLFS2026 points 500 100 24</code>\nЛимит 0 — без ограничений.");
+ const expires=hours===null?null:Math.floor(Date.now()/1000)+hours*3600;
+ try{await env.DB.prepare("INSERT INTO promo_codes(code,reward_type,reward_amount,max_uses,used_count,expires_at,active,created_at) VALUES(?,?,?,?,0,?,1,?)").bind(code,type,amount,limit,expires,Math.floor(Date.now()/1000)).run();}
+ catch(e){if(String(e?.message||"").toLowerCase().includes("unique"))return send(env,m.chat.id,"Такой промокод уже существует.");console.error("Promo create failed",e?.stack||e);return send(env,m.chat.id,"Не удалось создать промокод.");}
+ return send(env,m.chat.id,"Промокод <code>"+esc(code)+"</code> создан.\nНаграда: <b>"+amount+" "+(type==="points"?"очков":"бонусных круток")+"</b>\nЛимит: <b>"+(limit||"без ограничений")+"</b>"+(hours?"\nСрок: "+hours+" ч.":""));
+}
+async function listPromoCodes(m,env){
+ if(!await adminOnly(m,env))return;
+ const r=await env.DB.prepare("SELECT code,reward_type,reward_amount,max_uses,used_count,expires_at,active FROM promo_codes ORDER BY created_at DESC LIMIT 30").all();
+ if(!r.results?.length)return send(env,m.chat.id,"Промокодов пока нет.",{reply_markup:adminBackKb()});
+ const now=Math.floor(Date.now()/1000),lines=r.results.map(x=>"<code>"+esc(x.code)+"</code> · "+(x.reward_type==="points"?"⭐ ":"🎟 ")+x.reward_amount+" · "+x.used_count+"/"+(x.max_uses||"∞")+" · "+(!x.active?"отключён":x.expires_at&&x.expires_at<=now?"истёк":"активен"));
+ return send(env,m.chat.id,"<b>Промокоды</b>\n\n"+lines.join("\n"),{reply_markup:adminBackKb()});
+}
+async function deactivatePromoCode(m,env){
+ if(!await adminOnly(m,env))return;
+ const code=String((m.text||"").trim().split(/\s+/)[1]||"").toUpperCase();
+ if(!code)return send(env,m.chat.id,"Формат: <code>/promodelete КОД</code>");
+ const r=await env.DB.prepare("UPDATE promo_codes SET active=0 WHERE code=? COLLATE NOCASE AND active=1").bind(code).run();
+ return send(env,m.chat.id,r.meta?.changes?"Промокод <code>"+esc(code)+"</code> отключён.":"Активный промокод не найден.");
+}
+async function redeemPromo(m,env){
+ const uid=String(m.from.id),chatId=m.chat.id,code=String((m.text||"").trim().split(/\s+/)[1]||"").toUpperCase();
+ if(!/^[A-Z0-9_-]{3,24}$/.test(code))return send(env,chatId,"Формат: <code>/promo КОД</code>");
+ const now=Math.floor(Date.now()/1000),stamp=Date.now();
+ const promo=await env.DB.prepare("SELECT * FROM promo_codes WHERE code=? COLLATE NOCASE").bind(code).first();
+ if(!promo||!promo.active)return send(env,chatId,"Промокод не найден или отключён.");
+ if(promo.expires_at&&promo.expires_at<=now)return send(env,chatId,"Срок действия промокода истёк.");
+ if(promo.max_uses>0&&promo.used_count>=promo.max_uses)return send(env,chatId,"Промокод уже исчерпан.");
+ const prior=await env.DB.prepare("SELECT 1 AS used FROM promo_uses WHERE code=? COLLATE NOCASE AND telegram_id=?").bind(code,uid).first();
+ if(prior)return send(env,chatId,"Ты уже активировал этот промокод.");
+ await env.DB.batch([
+  env.DB.prepare("INSERT INTO promo_uses(code,telegram_id,redeemed_at) SELECT code,?,? FROM promo_codes WHERE code=? COLLATE NOCASE AND active=1 AND (expires_at IS NULL OR expires_at>?) AND (max_uses=0 OR used_count<max_uses) AND NOT EXISTS(SELECT 1 FROM promo_uses WHERE code=? COLLATE NOCASE AND telegram_id=?)").bind(uid,stamp,code,now,code,uid),
+  env.DB.prepare("UPDATE promo_codes SET used_count=used_count+1 WHERE code=? COLLATE NOCASE AND EXISTS(SELECT 1 FROM promo_uses WHERE code=? COLLATE NOCASE AND telegram_id=? AND redeemed_at=?)").bind(code,code,uid,stamp),
+  env.DB.prepare("UPDATE users SET points=points+(SELECT reward_amount FROM promo_codes WHERE code=? COLLATE NOCASE) WHERE telegram_id=? AND (SELECT reward_type FROM promo_codes WHERE code=? COLLATE NOCASE)='points' AND EXISTS(SELECT 1 FROM promo_uses WHERE code=? COLLATE NOCASE AND telegram_id=? AND redeemed_at=?)").bind(code,uid,code,code,uid,stamp),
+  env.DB.prepare("UPDATE users SET bonus_spins=bonus_spins+(SELECT reward_amount FROM promo_codes WHERE code=? COLLATE NOCASE) WHERE telegram_id=? AND (SELECT reward_type FROM promo_codes WHERE code=? COLLATE NOCASE)='spins' AND EXISTS(SELECT 1 FROM promo_uses WHERE code=? COLLATE NOCASE AND telegram_id=? AND redeemed_at=?)").bind(code,uid,code,code,uid,stamp)
+ ]);
+ const claimed=await env.DB.prepare("SELECT 1 AS ok FROM promo_uses WHERE code=? COLLATE NOCASE AND telegram_id=? AND redeemed_at=?").bind(code,uid,stamp).first();
+ if(!claimed)return send(env,chatId,"Промокод уже исчерпан или больше недействителен.");
+ return send(env,chatId,"Промокод активирован!\n\nКод: <code>"+esc(code)+"</code>\nПолучено: <b>"+promo.reward_amount+" "+(promo.reward_type==="points"?"очков ⭐":"бонусных круток 🎟")+"</b>");
 }
 
 async function announce(m,env){
@@ -357,6 +408,7 @@ async function onCallback(q, env) {
     if(a==="stats") return adminStats(fake,env);
     if(a==="event") return eventStats(fake,env);
     if(a==="broadcast") return send(env,msg.chat.id,"<b>Рассылка</b>\\n/announce all Текст\\n/announce users Текст\\n/announce chats Текст\\n/broadcaststats",{reply_markup:adminBackKb()});
+    if(a==="promos") return send(env,msg.chat.id,"<b>Промокоды VLFS</b>\n<code>/promocreate КОД points|spins КОЛИЧЕСТВО ЛИМИТ [ЧАСЫ]</code>\n<code>/promocodes</code> — список\n<code>/promodelete КОД</code> — отключить\nЛимит 0 означает без ограничений.",{reply_markup:adminBackKb()});
     if(a==="bonusmenu") return bonusAllMenu(env,msg.chat.id);
     if(a.startsWith("bonusall:")) return grantAllBonus(env,msg.chat.id,Number(a.split(":")[1]));
   }
@@ -486,7 +538,7 @@ function adminBackKb() {
 async function adminMenu(env,chatId) {
   return send(env,chatId,"<b>Админ-панель VLFS</b>\\nВыбери раздел:",{reply_markup:kb([
     [{text:"🃏 Карточки",callback_data:"adm:cards"},{text:"👥 Игроки",callback_data:"adm:players"}],
-    [{text:"🎟 Крутки всем",callback_data:"adm:bonusmenu"}],
+    [{text:"🎟 Крутки всем",callback_data:"adm:bonusmenu"},{text:"🎟 Промокоды",callback_data:"adm:promos"}],
     [{text:"📝 Заявки",callback_data:"adm:requests"},{text:"📊 Статистика",callback_data:"adm:stats"}],
     [{text:"🎄 Ивент",callback_data:"adm:event"},{text:"📢 Рассылка",callback_data:"adm:broadcast"}]
   ])});
