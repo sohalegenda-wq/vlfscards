@@ -131,6 +131,10 @@ async function onMessage(m, env) {
   const chatId = m.chat.id;
   const userId = String(m.from.id);
   if (m.chat.type !== "private") {
+    if (lower === "/cupcreate") return cupCreate(m,env);
+    if (lower === "/cupdraw") return cupDraw(m,env);
+    if (lower === "/cupplay") return cupPlay(m,env);
+    if (lower === "/cup") return cupPanel(env,chatId,userId);
     const challenge = text.match(/^(?:пвп\s+@?([a-z0-9_]{5,})|\/pvp(?:@[a-z0-9_]+)?\s+@?([a-z0-9_]{5,})|@([a-z0-9_]{5,})\s+пвп)$/i);
     if (challenge) return createPvpChallenge(m, env, challenge[1] || challenge[2] || challenge[3]);
     const groupTrigger = lower.replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, "").trim();
@@ -143,11 +147,15 @@ async function onMessage(m, env) {
     }
     return;
   }
+  if (lower === "/cup") return cupPanel(env,chatId,userId);
+  if (lower === "/cupcreate") return cupCreate(m,env);
+  if (lower === "/cupdraw") return cupDraw(m,env);
+  if (lower === "/cupplay") return cupPlay(m,env);
   if (lower === "⚽ играть" || lower === "играть" || lower === "/game" || lower === "/play" || lower === "👥 мой клуб" || lower === "мой клуб" || lower === "/club") return gameMenu(env, chatId, userId);
   if (lower === "/lineup" || lower === "состав") return lineupMenu(env, chatId, userId);
   if (lower === "/playbot") return playBot(env, chatId, userId);
   if (lower === "/id") return send(env, chatId, `Твой Telegram ID: <code>${userId}</code>`);
-  if (lower === "/help") return send(env, chatId, "<b>VLFS Cards</b>\n/pack — открыть пак\n/promo КОД — активировать промокод\n/penalty — серия пенальти\n/winter — зимний сезон, подарки и задания\n/event — ПХ Клуб VLFS\n/collection — мои карточки\n/market — рынок\n/stats — статистика\n/top — таблица игроков\n/id — мой ID\n/game — выбрать клуб и играть\n/lineup — настроить состав\n/playbot — матч против бота\nВ группе: /pvp @username — вызвать на матч");
+  if (lower === "/help") return send(env, chatId, "<b>VLFS Cards</b>\n/pack — открыть пак\n/promo КОД — активировать промокод\n/penalty — серия пенальти\n/winter — зимний сезон, подарки и задания\n/event — ПХ Клуб VLFS\n/collection — мои карточки\n/market — рынок\n/stats — статистика\n/top — таблица игроков\n/id — мой ID\n/game — выбрать клуб и играть\n/lineup — настроить состав\n/playbot — матч против бота\n/cup — статус NIGHT CUP и регистрация\nВ группе: /cupcreate, /cupdraw, /cupplay — управление турниром (админы)\nВ группе: /pvp @username — вызвать на матч");
   if (lower.startsWith("/start") || lower === "меню" || lower === "menu") {
     return send(env, chatId, `<b>VLFS Cards</b>\n\nЗдесь можно собирать карточки игроков, обмениваться ими и открывать паки.\n\nОдин бесплатный пак доступен каждый час.`, mainKeyboard());
   }
@@ -328,6 +336,7 @@ async function onCallback(q, env) {
   await tg(env, "answerCallbackQuery", { callback_query_id: q.id });
   const fake = { chat: msg.chat, from: q.from, message_id: msg.message_id };
   if (data.startsWith("pvp:")) return handlePvpCallback(q, env);
+  if (data.startsWith("cup:")) return cupCallback(q, env);
   if (data.startsWith("adm:")) {
     if (!isAdmin(q.from.id,env)) return send(env,msg.chat.id,"Нет доступа.");
     const a=data.slice(4);
