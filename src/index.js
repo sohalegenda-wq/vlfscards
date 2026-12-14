@@ -162,7 +162,7 @@ async function onMessage(m, env) {
   if (lower === "/lineup" || lower === "состав") return lineupMenu(env, chatId, userId);
   if (lower === "/playbot") return playBot(env, chatId, userId);
   if (lower === "/id") return send(env, chatId, `Твой Telegram ID: <code>${userId}</code>`);
-  if (lower === "/help") return send(env, chatId, "<b>VLFS Cards</b>\n/pack — открыть пак\n/promo КОД — активировать промокод\n/penalty — серия пенальти\n/winter — зимний сезон, подарки и задания\n/event — ПХ Клуб VLFS\n/collection — мои карточки\n/market — рынок\n/stats — статистика\n/top — таблица игроков\n/id — мой ID\n/game — выбрать клуб и играть\n/lineup — настроить состав\n/playbot — матч против бота\n/cup — статус NIGHT CUP и регистрация\nВ группе: /cupcreate, /cupdraw, /cupplay — управление турниром (админы)\nВ группе: /pvp @username — вызвать на матч");
+  if (lower === "/help") return send(env, chatId, "<b>VLFS Cards</b>\n/pack — открыть пак\n/promo КОД — активировать промокод\n/penalty — серия пенальти\n/winter — зимний сезон, подарки и задания\n/event — ПХ Клуб VLFS\n/collection — мои карточки\n/market — рынок\n/stats — статистика\n/top — таблица игроков\n/id — мой ID\n/game — выбрать клуб и играть\n/lineup — настроить состав\n/playbot — матч против бота\n/premium — CARDS PREMIUM\n/cardadd — добавить авторскую карточку (Premium)\n/cup — статус NIGHT CUP и регистрация\nВ группе: /cupcreate, /cupdraw, /cupplay — управление турниром (админы)\nВ группе: /pvp @username — вызвать на матч");
   if (lower.startsWith("/start") || lower === "меню" || lower === "menu") {
     return send(env, chatId, `<b>VLFS Cards</b>\n\nЗдесь можно собирать карточки игроков, обмениваться ими и открывать паки.\n\nОдин бесплатный пак доступен каждый час.`, mainKeyboard());
   }
@@ -344,6 +344,7 @@ async function onCallback(q, env) {
   const fake = { chat: msg.chat, from: q.from, message_id: msg.message_id };
   if (data.startsWith("pvp:")) return handlePvpCallback(q, env);
   if (data.startsWith("cup:")) return cupCallback(q, env);
+  if (data === "premium:refresh") return premiumPage(env,msg.chat.id,String(q.from.id));
   if (data.startsWith("adm:")) {
     if (!isAdmin(q.from.id,env)) return send(env,msg.chat.id,"Нет доступа.");
     const a=data.slice(4);
@@ -472,12 +473,52 @@ async function cupCallback(q,env){
  if(p[1]==="mvp"){const tid=+p[2],round=+p[3],target=p.slice(4).join(":");const ok=await env.DB.prepare("SELECT user_id FROM cup_entries WHERE tournament_id=? AND user_id=?").bind(tid,target).first();if(!ok)return;await env.DB.prepare("INSERT INTO cup_votes(tournament_id,round,user_id,voted_for) VALUES(?,?,?,?) ON CONFLICT(tournament_id,round,user_id) DO UPDATE SET voted_for=excluded.voted_for").bind(tid,round,uid,target).run();return tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"Голос за MVP принят."});}
 }
 
+
+async function premiumSetup(env){
+ await env.DB.prepare("CREATE TABLE IF NOT EXISTS premium_subscriptions(telegram_id TEXT PRIMARY KEY,expires_at INTEGER NOT NULL,granted_at INTEGER NOT NULL)").run();
+ try{await env.DB.prepare("ALTER TABLE cards ADD COLUMN owner_id TEXT").run();}catch(e){if(!String(e?.message||"").toLowerCase().includes("duplicate column"))throw e;}
+}
+async function hasPremium(env,uid){await premiumSetup(env);const x=await env.DB.prepare("SELECT expires_at FROM premium_subscriptions WHERE telegram_id=?").bind(String(uid)).first();return Boolean(x&&x.expires_at>Math.floor(Date.now()/1000));}
+async function premiumPage(env,chatId,uid){
+ const active=await hasPremium(env,uid),x=await env.DB.prepare("SELECT expires_at FROM premium_subscriptions WHERE telegram_id=?").bind(String(uid)).first();
+ const custom=await env.DB.prepare("SELECT COUNT(*) n FROM cards WHERE owner_id=?").bind(String(uid)).first();
+ return send(env,chatId,"<b>CARDS PREMIUM</b>\n\n"+(active?"Подписка активна.":"Подписка не активна.")+"\n\n♾️ Неограниченное открытие паков\n🃏 До 5 авторских карточек\n✍️ Авторство сохраняется в системе\n⭐ После проверки карточки попадают в общий пул"+(active?"\n\nАктивна до: <b>"+new Date(x.expires_at*1000).toLocaleDateString("ru-RU")+"</b>":"")+"\nАвторских карточек: "+custom.n+"/5\n\nПокупка и продление: @mebona",{reply_markup:kb([[{text:"Купить CARDS PREMIUM",url:"https://t.me/mebona"}],[{text:"Обновить статус",callback_data:"premium:refresh"}]])});
+}
+async function addCustomCard(m,env){
+ const uid=String(m.from.id);if(!await hasPremium(env,uid))return send(env,m.chat.id,"Добавление карточек доступно только с CARDS PREMIUM. Команда /premium.");
+ const p=(m.text||"").slice(9).split("|").map(x=>x.trim());
+ if(p.length!==5||p.some(x=>!x)||p.some(x=>x.length>60))return send(env,m.chat.id,"Формат:\n<code>/cardadd Имя|Клуб|Позиция|Внешность|Коллекция</code>");
+ const count=await env.DB.prepare("SELECT COUNT(*) n FROM cards WHERE owner_id=?").bind(uid).first();if(count.n>=5)return send(env,m.chat.id,"Лимит: максимум 5 авторских карточек.");
+ const [name,club,position,appearance,collection]=p;
+ const r=await env.DB.prepare("INSERT INTO cards(name,collection,club,position,rating,appearance,chance,points,active,owner_id) VALUES(?,?,?,?,0,?,0.01,10,0,?)").bind(name,collection,club,position,appearance,uid).run();
+ return send(env,m.chat.id,"Карточка отправлена администрации на проверку. ID: <code>"+r.meta.last_row_id+"</code>");
+}
+async function premiumGrant(m,env){
+ if(!await adminOnly(m,env))return;const p=(m.text||"").trim().split(/\s+/),uid=p[1],days=Number(p[2]);
+ if(!/^\d{5,20}$/.test(uid||"")||!Number.isInteger(days)||days<1||days>365)return send(env,m.chat.id,"Формат: <code>/premiumgrant TELEGRAM_ID ДНИ</code>");
+ await premiumSetup(env);const now=Math.floor(Date.now()/1000),old=await env.DB.prepare("SELECT expires_at FROM premium_subscriptions WHERE telegram_id=?").bind(uid).first(),expiry=Math.max(now,old?.expires_at||0)+days*86400;
+ await env.DB.prepare("INSERT INTO premium_subscriptions(telegram_id,expires_at,granted_at) VALUES(?,?,?) ON CONFLICT(telegram_id) DO UPDATE SET expires_at=excluded.expires_at,granted_at=excluded.granted_at").bind(uid,expiry,now).run();
+ return send(env,m.chat.id,"CARDS PREMIUM активирован для <code>"+uid+"</code> до "+new Date(expiry*1000).toLocaleDateString("ru-RU")+".");
+}
+async function customCardsAdmin(m,env){
+ if(!await adminOnly(m,env))return;await premiumSetup(env);
+ const r=await env.DB.prepare("SELECT id,name,club,owner_id FROM cards WHERE owner_id IS NOT NULL AND active=0 ORDER BY id").all();
+ return send(env,m.chat.id,r.results.map(x=>"#"+x.id+" · "+esc(x.name)+" · "+esc(x.club)+" · автор "+x.owner_id).join("\n")||"Нет карточек на проверке.");
+}
+async function approveCustomCard(m,env){
+ if(!await adminOnly(m,env))return;const id=Number((m.text||"").trim().split(/\s+/)[1]);
+ if(!Number.isInteger(id)||id<1)return send(env,m.chat.id,"Формат: <code>/customapprove ID</code>");
+ const r=await env.DB.prepare("UPDATE cards SET active=1,chance=0.01 WHERE id=? AND owner_id IS NOT NULL AND active=0").bind(id).run();
+ return send(env,m.chat.id,r.meta?.changes?"Карточка #"+id+" одобрена и добавлена в общий пул.":"Ожидающая авторская карточка не найдена.");
+}
+
 async function openPack(m, env) {
   const uid = String(m.from.id), chatId = m.chat.id, now = Math.floor(Date.now() / 1000);
   const admin = isAdmin(uid, env);
+  const premium = await hasPremium(env,uid);
   const user = await env.DB.prepare("SELECT last_open_at,bonus_spins FROM users WHERE telegram_id=?").bind(uid).first();
   let usedBonus = false;
-  const onCooldown = !admin && user?.last_open_at && now - user.last_open_at < HOUR;
+  const onCooldown = !admin && !premium && user?.last_open_at && now - user.last_open_at < HOUR;
   if (onCooldown && (user?.bonus_spins || 0) > 0) {
     const bonus = await env.DB.prepare("UPDATE users SET bonus_spins=bonus_spins-1 WHERE telegram_id=? AND bonus_spins>0").bind(uid).run();
     usedBonus = Boolean(bonus.meta?.changes);
@@ -489,7 +530,7 @@ async function openPack(m, env) {
   }
   const cards = await env.DB.prepare("SELECT * FROM cards WHERE active=1 AND chance>0").all();
   if (!cards.results?.length) return send(env, chatId, "Пока нет доступных карточек. Администратор ещё не добавил игроков.");
-  if (!admin && !usedBonus) {
+  if (!admin && !premium && !usedBonus) {
     const claim = await env.DB.prepare("UPDATE users SET last_open_at=? WHERE telegram_id=? AND (last_open_at IS NULL OR last_open_at<=?)")
       .bind(now, uid, now - HOUR).run();
     if (!claim.meta?.changes) {
@@ -508,7 +549,7 @@ async function openPack(m, env) {
     env.DB.prepare("INSERT INTO open_log (telegram_id, chat_id, card_id, points_awarded, opened_at) VALUES (?, ?, ?, ?, ?)").bind(uid, String(chatId), picked.id, picked.points, now)
   ]);
   const current = await env.DB.prepare("SELECT points,bonus_spins FROM users WHERE telegram_id=?").bind(uid).first();
-  const caption = `💥 <b>Вам выпал: ${esc(picked.name)}!</b>\n\n📦 Коллекция: «${esc(picked.collection)}»\n🏟 Клуб: ${esc(picked.club)}\n🎯 Позиция: ${esc(picked.position)}\n🎭 Внешность: ${esc(picked.appearance)}\n⭐ +${picked.points} очков (всего ${current.points})\n🎟 Бесплатных круток: ${current.bonus_spins || 0}\n\n${admin ? "♾️ Для администратора паки доступны без ограничений!" : usedBonus ? "🎟 Использована бонусная крутка!" : "⏳ Следующая попытка через час!"}`;
+  const caption = `💥 <b>Вам выпал: ${esc(picked.name)}!</b>\n\n📦 Коллекция: «${esc(picked.collection)}»\n🏟 Клуб: ${esc(picked.club)}\n🎯 Позиция: ${esc(picked.position)}\n🎭 Внешность: ${esc(picked.appearance)}\n⭐ +${picked.points} очков (всего ${current.points})\n🎟 Бесплатных круток: ${current.bonus_spins || 0}\n\n${admin ? "♾️ Для администратора паки доступны без ограничений!" : premium ? "♾️ CARDS PREMIUM · без ограничений" : usedBonus ? "🎟 Использована бонусная крутка!" : "⏳ Следующая попытка через час!"}`;
   return send(env, chatId, caption, { reply_markup: m.chat.type === "private" ? inlineMenu() : { remove_keyboard: true } });
 }
 
