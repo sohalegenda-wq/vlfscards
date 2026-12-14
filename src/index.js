@@ -549,7 +549,7 @@ async function openPack(m, env) {
     env.DB.prepare("INSERT INTO open_log (telegram_id, chat_id, card_id, points_awarded, opened_at) VALUES (?, ?, ?, ?, ?)").bind(uid, String(chatId), picked.id, picked.points, now)
   ]);
   const current = await env.DB.prepare("SELECT points,bonus_spins FROM users WHERE telegram_id=?").bind(uid).first();
-  const caption = `💥 <b>Вам выпал: ${esc(picked.name)}!</b>\n\n📦 Коллекция: «${esc(picked.collection)}»\n🏟 Клуб: ${esc(picked.club)}\n🎯 Позиция: ${esc(picked.position)}\n🎭 Внешность: ${esc(picked.appearance)}\n⭐ +${picked.points} очков (всего ${current.points})\n🎟 Бесплатных круток: ${current.bonus_spins || 0}\n\n${admin ? "♾️ Для администратора паки доступны без ограничений!" : premium ? "♾️ CARDS PREMIUM · без ограничений" : usedBonus ? "🎟 Использована бонусная крутка!" : "⏳ Следующая попытка через час!"}`;
+  const caption = `💥 <b>Вам выпал: ${esc(picked.name)}!</b>\n\n📦 Коллекция: «${esc(picked.collection)}»\n🏟 Клуб: ${esc(picked.club)}\n🎯 Позиция: ${esc(picked.position)}\n🎭 Внешность: ${esc(picked.appearance)}\n⭐ +${picked.points} очков (всего ${current.points})\n🎟 Бесплатных круток: ${current.bonus_spins || 0}\n\n${admin ? "♾️ Для администратора паки доступны без ограничений!" : premium ? "♾️ CARDS PREMIUM · без ограничений" : usedBonus ? "🎟 Использована бонусная крутка!" : "⏳ Следующая попытка через час!"}${premium ? `\n\nЭтот пользователь имеет подписку Cards Premium. <a href="https://t.me/vlfscardsbot">Подробнее в боте</a>.` : ""}`;
   return send(env, chatId, caption, { reply_markup: m.chat.type === "private" ? inlineMenu() : { remove_keyboard: true } });
 }
 
