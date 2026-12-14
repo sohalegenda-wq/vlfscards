@@ -349,6 +349,16 @@ async function onCallback(q, env) {
     if (!isAdmin(q.from.id,env)) return send(env,msg.chat.id,"Нет доступа.");
     const a=data.slice(4);
     if(a==="home") return adminMenu(env,msg.chat.id);
+    if(a==="premium") return send(env,msg.chat.id,"<b>Выдать CARDS PREMIUM</b>\\n\\nВыбери срок подписки:",{reply_markup:kb([
+      [{text:"7 дней",callback_data:"adm:premiumdays:7"},{text:"30 дней",callback_data:"adm:premiumdays:30"}],
+      [{text:"90 дней",callback_data:"adm:premiumdays:90"},{text:"365 дней",callback_data:"adm:premiumdays:365"}],
+      [{text:"⬅️ Назад",callback_data:"adm:home"}]
+    ])});
+    if(a.startsWith("premiumdays:")){
+      const days=Number(a.split(":")[1]);
+      if(![7,30,90,365].includes(days))return send(env,msg.chat.id,"Некорректный срок.");
+      return send(env,msg.chat.id,"Срок: <b>"+days+" дней</b>.\\n\\nОтправь команду, заменив ID на Telegram ID игрока:\\n<code>/premiumgrant ID "+days+"</code>\\n\\nУзнать ID игрок может командой /id в боте.",{reply_markup:adminBackKb()});
+    }
     if(a==="cards") return send(env,msg.chat.id,"<b>Карточки</b>\\n/addcard Имя|Клуб|Позиция|Внешность|Шанс|Коллекция|Очки\\n/cards\\n/setchance ID ШАНС\\n/togglecard ID\\n/give ID USER_ID",{reply_markup:adminBackKb()});
     if(a==="players") return send(env,msg.chat.id,"<b>Игроки</b>\\n/points USER_ID ЧИСЛО\\n/bonus USER_ID ЧИСЛО\\n/eventreset USER_ID",{reply_markup:adminBackKb()});
     if(a==="requests") return listRequests(fake,env);
@@ -616,7 +626,8 @@ async function adminMenu(env,chatId) {
     [{text:"🃏 Карточки",callback_data:"adm:cards"},{text:"👥 Игроки",callback_data:"adm:players"}],
     [{text:"🎟 Крутки всем",callback_data:"adm:bonusmenu"},{text:"🎟 Промокоды",callback_data:"adm:promos"}],
     [{text:"📝 Заявки",callback_data:"adm:requests"},{text:"📊 Статистика",callback_data:"adm:stats"}],
-    [{text:"🎄 Ивент",callback_data:"adm:event"},{text:"📢 Рассылка",callback_data:"adm:broadcast"}]
+    [{text:"🎄 Ивент",callback_data:"adm:event"},{text:"📢 Рассылка",callback_data:"adm:broadcast"}],
+    [{text:"⭐ Выдать CARDS PREMIUM",callback_data:"adm:premium"}]
   ])});
 }
 async function bonusAllMenu(env,chatId) {
