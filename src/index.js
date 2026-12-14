@@ -149,6 +149,11 @@ async function onMessage(m, env) {
     }
     return;
   }
+  if (lower === "/premium") return premiumPage(env,chatId,userId);
+  if (lower.startsWith("/cardadd ")) return addCustomCard(m,env);
+  if (lower.startsWith("/premiumgrant ")) return premiumGrant(m,env);
+  if (lower === "/customcards") return customCardsAdmin(m,env);
+  if (lower.startsWith("/customapprove ")) return approveCustomCard(m,env);
   if (lower === "/cup") return cupPanel(env,chatId,userId);
   if (lower === "/cupcreate") return cupCreate(m,env);
   if (lower === "/cupdraw") return cupDraw(m,env);
