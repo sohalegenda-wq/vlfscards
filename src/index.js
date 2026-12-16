@@ -559,14 +559,14 @@ async function openPack(m, env) {
     env.DB.prepare("INSERT INTO open_log (telegram_id, chat_id, card_id, points_awarded, opened_at) VALUES (?, ?, ?, ?, ?)").bind(uid, String(chatId), picked.id, picked.points, now)
   ]);
   const current = await env.DB.prepare("SELECT points,bonus_spins FROM users WHERE telegram_id=?").bind(uid).first();
-  const caption = `💥 <b>Вам выпал: ${esc(picked.name)}!</b>\n\n✨ Редкость: ${esc(picked.rarity || "Common")}\n📦 Коллекция: «${esc(picked.collection)}»\n🏟 Клуб: ${esc(picked.club)}\n🎯 Позиция: ${esc(picked.position)}\n🎭 Внешность: ${esc(picked.appearance)}\n⭐ +${picked.points} очков (всего ${current.points})\n🎟 Бесплатных круток: ${current.bonus_spins || 0}\n\n${admin ? "♾️ Для администратора паки доступны без ограничений!" : premium ? "♾️ CARDS PREMIUM · без ограничений" : usedBonus ? "🎟 Использована бонусная крутка!" : "⏳ Следующая попытка через час!"}${premium ? `\n\nЭтот пользователь имеет подписку Cards Premium. <a href="https://t.me/vlfscardsbot">Подробнее в боте</a>.` : ""}`;
+  const caption = `💥 <b>Вам выпал: ${esc(picked.name)}!</b>\n\n✨ Редкость: ${esc(picked.rarity || "Common")}\n🏟 Клуб: ${esc(picked.club)}\n🎯 Позиция: ${esc(picked.position)}\n🎭 Внешность: ${esc(picked.appearance)}\n⭐ +${picked.points} очков (всего ${current.points})\n🎟 Бесплатных круток: ${current.bonus_spins || 0}\n\n${admin ? "♾️ Для администратора паки доступны без ограничений!" : premium ? "♾️ CARDS PREMIUM · без ограничений" : usedBonus ? "🎟 Использована бонусная крутка!" : "⏳ Следующая попытка через час!"}${premium ? `\n\nЭтот пользователь имеет подписку Cards Premium. <a href="https://t.me/vlfscardsbot">Подробнее в боте</a>.` : ""}`;
   return send(env, chatId, caption, { reply_markup: m.chat.type === "private" ? inlineMenu() : { remove_keyboard: true } });
 }
 
 async function collection(env, chatId, uid) {
   const rows = await env.DB.prepare("SELECT c.id,c.name,c.collection,c.rarity,c.club,c.position,c.rating,c.appearance,uc.quantity FROM user_cards uc JOIN cards c ON c.id=uc.card_id WHERE uc.telegram_id=? ORDER BY c.name").bind(uid).all();
   if (!rows.results?.length) return send(env, chatId, "Коллекция пока пустая. Открой пак, чтобы получить первую карточку.");
-  const lines = rows.results.map(c => `<b>#${c.id} ${esc(c.name)}</b> ×${c.quantity}\n🏟 ${esc(c.club)} · ${esc(c.position)}\n✨ ${esc(c.rarity || "Common")} · 📦 ${esc(c.collection)}`);
+  const lines = rows.results.map(c => `<b>#${c.id} ${esc(c.name)}</b> ×${c.quantity}\n🏟 ${esc(c.club)} · ${esc(c.position)}\n✨ ${esc(c.rarity || "Common")}`);
   return send(env, chatId, `📚 <b>Твоя коллекция</b>\n\n${lines.join("\n\n")}`);
 }
 async function stats(env, chatId, uid) {
