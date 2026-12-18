@@ -11,6 +11,7 @@ const MENU = {
     [{ text: "Моя статистика" }, { text: "Топ" }],
     [{ text: "Профиль" }, { text: "Задания" }, { text: "Банк" }],
     [{ text: "Аукцион" }, { text: "Клан" }],
+    [{ text: "Ежедневная награда" }, { text: "Сезон" }, { text: "Магазин дня" }],
     [{ text: "Оставить заявку" }]
   ],
   resize_keyboard: true
@@ -176,14 +177,20 @@ async function onMessage(m, env) {
   if (lower === "/limitedpacks") return limitedPacks(env,chatId);
   if (lower.startsWith("/limitedbuy ")) return buyLimitedPack(m,env);
   if (lower.startsWith("/limitedpack ")) return createLimitedPack(m,env);
-  if (lower === "/season") return seasonPage(env,chatId,userId);
+  if (lower === "/season" || lower === "сезон") return seasonPage(env,chatId,userId);
   if (lower === "/seasonclaim") return seasonClaim(env,chatId,userId);
   if (lower.startsWith("/clancreate ")) return createClan(m,env);
   if (lower.startsWith("/clanjoin ")) return joinClan(m,env);
   if (lower === "/clan" || lower === "клан") return clanPage(env,chatId,userId);
   if (lower === "/clanleave") return leaveClan(env,chatId,userId);
-  if (lower === "/shop" || lower === "магазин") return dailyShop(env,chatId);
+  if (lower === "/clantop" || lower === "топ кланов") return clanTop(env,chatId);
+  if (lower.startsWith("/clantransfer ")) return transferClan(m,env);
+  if (lower === "/shop" || lower === "магазин" || lower === "магазин дня") return dailyShop(env,chatId);
   if (lower.startsWith("/shopbuy ")) return buyDailyShop(m,env);
+  if (lower.startsWith("/limitedcreate ")) return createLimitedPack(m,env);
+  if (lower === "/limited" || lower === "лимитированные паки") return limitedPacks(env,chatId);
+  if (lower.startsWith("/limitedbuy ")) return buyLimitedPack(m,env);
+  if (lower === "/trades" || lower === "история обменов") return tradeHistory(env,chatId,userId);
   if (lower === "/premium") return premiumPage(env,chatId,userId);
   if (lower.startsWith("/cardadd ")) return addCustomCard(m,env);
   if (lower.startsWith("/premiumgrant ")) return premiumGrant(m,env);
@@ -709,7 +716,7 @@ async function cardTradeCallback(q,env){
   env.DB.prepare("UPDATE user_cards SET quantity=quantity-1 WHERE telegram_id=? AND card_id=?").bind(t.to_user,t.want_card),
   env.DB.prepare("INSERT INTO user_cards(telegram_id,card_id,quantity) VALUES(?,?,1) ON CONFLICT(telegram_id,card_id) DO UPDATE SET quantity=quantity+1").bind(t.from_user,t.want_card),
   env.DB.prepare("INSERT INTO user_cards(telegram_id,card_id,quantity) VALUES(?,?,1) ON CONFLICT(telegram_id,card_id) DO UPDATE SET quantity=quantity+1").bind(t.to_user,t.offer_card),
-  env.DB.prepare("DELETE FROM user_cards WHERE quantity<=0"),
+  env.DB.prepare("DELETE FROM user_cards WHERE telegram_id IN (?,?) AND quantity<=0").bind(t.from_user,t.to_user),
   env.DB.prepare("INSERT INTO trade_history(user_a,user_b,card_a,card_b,completed_at) VALUES(?,?,?,?,?)").bind(t.from_user,t.to_user,t.offer_card,t.want_card,Math.floor(Date.now()/1000))
  ]);
  return send(env,q.message.chat.id,"Обмен завершён. Карточки переданы.");
@@ -937,6 +944,53 @@ async function buyLimitedPack(m,env){
  ]);
  const card=await env.DB.prepare("SELECT name,rarity FROM cards WHERE id=?").bind(p.card_id).first();
  return send(env,m.chat.id,"Ты открыл лимитированный пак «"+esc(p.title)+"»!\nВыпала карточка: <b>"+esc(card?.name)+"</b> · "+esc(card?.rarity||"Common"));
+}
+
+
+async function tradeHistory(env,chatId,uid){
+ const r=await env.DB.prepare("SELECT h.card_a,h.card_b,h.user_a,h.user_b,h.completed_at,c1.name name_a,c2.name name_b FROM trade_history h LEFT JOIN cards c1 ON c1.id=h.card_a LEFT JOIN cards c2 ON c2.id=h.card_b WHERE h.user_a=? OR h.user_b=? ORDER BY h.completed_at DESC LIMIT 15").bind(uid,uid).all();
+ const rows=(r.results||[]).map(x=>(x.user_a===uid?"Ты отдал "+esc(x.name_a||x.card_a)+" и получил "+esc(x.name_b||x.card_b):"Ты отдал "+esc(x.name_b||x.card_b)+" и получил "+esc(x.name_a||x.card_a))+" · "+new Date(x.completed_at*1000).toLocaleDateString("ru-RU"));
+ return send(env,chatId,"<b>История обменов</b>\n\n"+(rows.join("\n")||"Обменов пока нет."));
+}
+async function clanTop(env,chatId){
+ const r=await env.DB.prepare("SELECT g.name,g.tag,COUNT(m.telegram_id) members,COALESCE(SUM(u.points),0) points FROM clan_groups g LEFT JOIN clan_members m ON m.clan_id=g.id LEFT JOIN users u ON u.telegram_id=m.telegram_id GROUP BY g.id ORDER BY points DESC,members DESC LIMIT 10").all();
+ return send(env,chatId,"<b>Топ кланов</b>\n\n"+((r.results||[]).map((x,i)=>(i+1)+". <b>"+esc(x.name)+" ["+esc(x.tag)+"]</b>\nУчастников: "+x.members+" · очки: "+x.points).join("\n\n")||"Кланов пока нет."));
+}
+async function transferClan(m,env){
+ const p=(m.text||"").trim().split(/\s+/),uid=String(m.from.id),targetName=(p[1]||"").replace(/^@/,"");
+ if(!targetName)return send(env,m.chat.id,"Формат: /clantransfer @username");
+ const clan=await env.DB.prepare("SELECT g.id FROM clan_groups g WHERE g.leader_id=?").bind(uid).first();
+ const target=await env.DB.prepare("SELECT telegram_id FROM users WHERE username=? COLLATE NOCASE").bind(targetName).first();
+ if(!clan||!target)return send(env,m.chat.id,"Ты не лидер клана или игрок не найден.");
+ const member=await env.DB.prepare("SELECT 1 n FROM clan_members WHERE clan_id=? AND telegram_id=?").bind(clan.id,target.telegram_id).first();
+ if(!member)return send(env,m.chat.id,"Новый лидер должен состоять в твоём клане.");
+ await env.DB.prepare("UPDATE clan_groups SET leader_id=? WHERE id=? AND leader_id=?").bind(target.telegram_id,clan.id,uid).run();
+ return send(env,m.chat.id,"Лидерство клана передано.");
+}
+async function createLimitedPack(m,env){
+ if(!await adminOnly(m,env))return;
+ const p=(m.text||"").trim().split(/\s+/),title=p.slice(1,-4).join(" ").trim(),card=Number(p[p.length-4]),price=Number(p[p.length-3]),stock=Number(p[p.length-2]),hours=Number(p[p.length-1]);
+ if(!title||title.length>48||![card,price,stock,hours].every(Number.isInteger)||price<1||stock<1||stock>10000||hours<1||hours>720)return send(env,m.chat.id,"Формат: /limitedcreate НАЗВАНИЕ ID_КАРТЫ ЦЕНА КОЛИЧЕСТВО ЧАСЫ");
+ const exists=await env.DB.prepare("SELECT id FROM cards WHERE id=? AND active=1").bind(card).first();
+ if(!exists)return send(env,m.chat.id,"Карточка не найдена или отключена.");
+ await env.DB.prepare("INSERT INTO limited_packs(title,card_id,price,stock,ends_at,active) VALUES(?,?,?,?,?,1)").bind(title,card,price,stock,Math.floor(Date.now()/1000)+hours*3600).run();
+ return send(env,m.chat.id,"Лимитированный пак создан: "+esc(title)+".");
+}
+async function limitedPacks(env,chatId){
+ const r=await env.DB.prepare("SELECT p.id,p.title,p.card_id,p.price,p.stock,p.ends_at,c.name FROM limited_packs p JOIN cards c ON c.id=p.card_id WHERE p.active=1 AND p.ends_at>? AND p.stock>0 ORDER BY p.ends_at LIMIT 20").bind(Math.floor(Date.now()/1000)).all();
+ return send(env,chatId,"<b>Лимитированные паки</b>\n\n"+((r.results||[]).map(x=>"#"+x.id+" · <b>"+esc(x.title)+"</b>\n"+esc(x.name)+" · "+x.price+" очков · осталось "+x.stock+"\n/limitedbuy "+x.id).join("\n\n")||"Сейчас нет доступных лимитированных паков."));
+}
+async function buyLimitedPack(m,env){
+ const id=Number((m.text||"").trim().split(/\s+/)[1]),uid=String(m.from.id);
+ if(!Number.isInteger(id))return send(env,m.chat.id,"Формат: /limitedbuy ID");
+ const p=await env.DB.prepare("SELECT * FROM limited_packs WHERE id=? AND active=1 AND ends_at>? AND stock>0").bind(id,Math.floor(Date.now()/1000)).first();
+ if(!p)return send(env,m.chat.id,"Пак закончился или больше недоступен.");
+ const r=await env.DB.prepare("UPDATE limited_packs SET stock=stock-1 WHERE id=? AND active=1 AND ends_at>? AND stock>0").bind(id,Math.floor(Date.now()/1000)).run();
+ if(!r.meta?.changes)return send(env,m.chat.id,"Последний экземпляр уже купили.");
+ const debit=await env.DB.prepare("UPDATE users SET points=points-? WHERE telegram_id=? AND points>=?").bind(p.price,uid,p.price).run();
+ if(!debit.meta?.changes){await env.DB.prepare("UPDATE limited_packs SET stock=stock+1 WHERE id=?").bind(id).run();return send(env,m.chat.id,"Недостаточно очков.");}
+ await env.DB.prepare("INSERT INTO user_cards(telegram_id,card_id,quantity) VALUES(?,?,1) ON CONFLICT(telegram_id,card_id) DO UPDATE SET quantity=quantity+1").bind(uid,p.card_id).run();
+ return send(env,m.chat.id,"Лимитированный пак открыт. Карточка добавлена.");
 }
 
 async function stats(env, chatId, uid) {
