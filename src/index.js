@@ -624,9 +624,9 @@ async function openPack(m, env) {
 }
 
 async function collection(env, chatId, uid) {
-  const rows = await env.DB.prepare("SELECT c.id,c.name,c.rarity,c.club,c.position,c.rating,c.appearance,uc.quantity FROM user_cards uc JOIN cards c ON c.id=uc.card_id WHERE uc.telegram_id=? ORDER BY c.name").bind(uid).all();
+  const rows = await env.DB.prepare("SELECT c.id,c.name,c.rarity,c.club,c.position,c.rating,c.appearance,uc.quantity,COALESCE(u.level,1) level FROM user_cards uc JOIN cards c ON c.id=uc.card_id LEFT JOIN card_upgrades u ON u.telegram_id=uc.telegram_id AND u.card_id=uc.card_id WHERE uc.telegram_id=? ORDER BY c.name").bind(uid).all();
   if (!rows.results?.length) return send(env, chatId, "Коллекция пока пустая. Открой пак, чтобы получить первую карточку.");
-  const lines = rows.results.map(c => `<b>#${c.id} ${esc(c.name)}</b> ×${c.quantity}\n🏟 ${esc(c.club)} · ${esc(c.position)}\n✨ ${esc(c.rarity || "Common")}`);
+  const lines = rows.results.map(c => `<b>#${c.id} ${esc(c.name)}</b> ×${c.quantity}\n🏟 ${esc(c.club)} · ${esc(c.position)}\n✨ ${esc(c.rarity || "Common")} · Уровень ${c.level}`);
   return send(env, chatId, `📚 <b>Твоя коллекция</b>\n\n${lines.join("\n\n")}`);
 }
 
@@ -761,7 +761,8 @@ async function createAuction(m,env){
  ]);
  if(!result?.[0]?.meta?.changes)return send(env,m.chat.id,"У тебя нет этой карточки или она уже выставлена.");
  return send(env,m.chat.id,"Карточка выставлена на аукцион. Начальная цена: "+price+" очков. Срок: "+hours+" ч.");
-}async function auctionList(env,chatId){
+}
+async function auctionList(env,chatId){
  const r=await env.DB.prepare("SELECT a.id,a.current_price,a.ends_at,c.name FROM card_auctions a JOIN cards c ON c.id=a.card_id WHERE a.status='active' AND a.ends_at>? ORDER BY a.ends_at LIMIT 15").bind(Math.floor(Date.now()/1000)).all();
  const lines=(r.results||[]).map(x=>"#"+x.id+" · <b>"+esc(x.name)+"</b> · "+x.current_price+" очков · до "+new Date(x.ends_at*1000).toLocaleString("ru-RU")+"\n/bid "+x.id+" СТАВКА");
  return send(env,chatId,"<b>Аукцион</b>\n\n"+(lines.join("\n\n")||"Активных лотов нет.")+"\n\nВыставить: /auction ID ЦЕНА ЧАСЫ");
@@ -780,7 +781,8 @@ async function bidAuction(m,env){
  ]);
  if(!result?.[0]?.meta?.changes)return send(env,m.chat.id,"Ставка не прошла: изменилась цена или недостаточно очков.");
  return send(env,m.chat.id,"Ставка принята: "+amount+" очков. Сумма зарезервирована до окончания аукциона.");
-}async function closeAuction(m,env){
+}
+async function closeAuction(m,env){
  const p=(m.text||"").trim().split(/\s+/),id=Number(p[1]),uid=String(m.from.id);
  if(!Number.isInteger(id))return send(env,m.chat.id,"Формат: /auctionclose ID");
  const a=await env.DB.prepare("SELECT * FROM card_auctions WHERE id=? AND status='active'").bind(id).first();
@@ -906,7 +908,8 @@ async function createScheduledEvent(m,env){
 async function listScheduledEvents(m,env){
  const r=await env.DB.prepare("SELECT id,title,run_at,status FROM scheduled_events WHERE status='pending' AND run_at>? ORDER BY run_at LIMIT 20").bind(Math.floor(Date.now()/1000)).all();
  return send(env,m.chat.id,"<b>Предстоящие события</b>\n\n"+((r.results||[]).map(x=>"#"+x.id+" · "+esc(x.title)+" · "+new Date(x.run_at*1000).toLocaleString("ru-RU")).join("\n")||"Пока нет запланированных событий."));
-}async function cancelScheduledEvent(m,env){
+}
+async function cancelScheduledEvent(m,env){
  if(!await adminOnly(m,env))return;
  const id=Number((m.text||"").trim().split(/\s+/)[1]);
  if(!Number.isInteger(id))return send(env,m.chat.id,"Формат: /eventcancel ID");
