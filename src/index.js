@@ -195,7 +195,7 @@ async function onMessage(m, env) {
   if (lower.startsWith("/clantransfer ")) return transferClan(m,env);
   if (lower === "/shop" || lower === "магазин" || lower === "магазин дня") return dailyShop(env,chatId);
   if (lower.startsWith("/shopbuy ")) return buyDailyShop(m,env);
-  if (lower.startsWith("/limitedcreate ")) return createLimitedPack(m,env);
+  
   if (lower === "/limited" || lower === "лимитированные паки") return limitedPacks(env,chatId);
   if (lower.startsWith("/limitedbuy ")) return buyLimitedPack(m,env);
   if (lower === "/trades" || lower === "история обменов") return showTradeHistory(env,chatId,userId);
@@ -409,13 +409,14 @@ async function onCallback(q, env) {
       if(![7,30,90,365].includes(days))return send(env,msg.chat.id,"Некорректный срок.");
       return send(env,msg.chat.id,"Срок: <b>"+days+" дней</b>.\\n\\nОтправь команду, заменив ID на Telegram ID игрока:\\n<code>/premiumgrant ID "+days+"</code>\\n\\nУзнать ID игрок может командой /id в боте.",{reply_markup:adminBackKb()});
     }
-    if(a==="cards") return send(env,msg.chat.id,"<b>Карточки</b>\\n/addcard Имя|Клуб|Позиция|Внешность|Шанс|Коллекция|Очки\\n/cards\\n/setchance ID ШАНС\\n/togglecard ID\\n/give ID USER_ID",{reply_markup:adminBackKb()});
+    if(a==="cards") return send(env,msg.chat.id,"<b>Карточки</b>\\n/addcard Имя|Клуб|Позиция|Внешность|Шанс|Очки\\n/cards\\n/setchance ID ШАНС\\n/togglecard ID\\n/give ID USER_ID",{reply_markup:adminBackKb()});
     if(a==="players") return send(env,msg.chat.id,"<b>Игроки</b>\\n/points USER_ID ЧИСЛО\\n/bonus USER_ID ЧИСЛО\\n/eventreset USER_ID",{reply_markup:adminBackKb()});
     if(a==="requests") return listRequests(fake,env);
     if(a==="stats") return adminStats(fake,env);
     if(a==="event") return eventStats(fake,env);
     if(a==="broadcast") return send(env,msg.chat.id,"<b>Рассылка</b>\\n/announce all Текст\\n/announce users Текст\\n/announce chats Текст\\n/broadcaststats",{reply_markup:adminBackKb()});
-    if(a==="economy") return send(env,msg.chat.id,"<b>Экономика и события</b>\\n/limitedpack CARD_ID ЦЕНА КОЛИЧЕСТВО ЧАСЫ НАЗВАНИЕ — создать лимитированный пак\\n/limitedpacks — список\\n/eventcreate МИНУТЫ НАЗВАНИЕ|ТЕКСТ — запланировать событие\\n/events — список событий\\n/eventcancel ID — отменить событие",{reply_markup:adminBackKb()});\n    if(a==="promos") return send(env,msg.chat.id,"<b>Промокоды VLFS</b>\n<code>/promocreate КОД points|spins КОЛИЧЕСТВО ЛИМИТ [ЧАСЫ]</code>\n<code>/promocodes</code> — список\n<code>/promodelete КОД</code> — отключить\nЛимит 0 означает без ограничений.",{reply_markup:adminBackKb()});
+    if(a==="economy") return send(env,msg.chat.id,"<b>Экономика и события</b>\\n/limitedpack CARD_ID ЦЕНА КОЛИЧЕСТВО ЧАСЫ НАЗВАНИЕ — создать лимитированный пак\\n/limitedpacks — список\\n/eventcreate МИНУТЫ НАЗВАНИЕ|ТЕКСТ — запланировать событие\\n/events — список событий\\n/eventcancel ID — отменить событие",{reply_markup:adminBackKb()});
+    if(a==="promos") return send(env,msg.chat.id,"<b>Промокоды VLFS</b>\n<code>/promocreate КОД points|spins КОЛИЧЕСТВО ЛИМИТ [ЧАСЫ]</code>\n<code>/promocodes</code> — список\n<code>/promodelete КОД</code> — отключить\nЛимит 0 означает без ограничений.",{reply_markup:adminBackKb()});
     if(a==="bonusmenu") return bonusAllMenu(env,msg.chat.id);
     if(a.startsWith("bonusall:")) return grantAllBonus(env,msg.chat.id,Number(a.split(":")[1]));
   }
@@ -1054,7 +1055,8 @@ async function adminMenu(env,chatId) {
     [{text:"🎟 Крутки всем",callback_data:"adm:bonusmenu"},{text:"🎟 Промокоды",callback_data:"adm:promos"}],
     [{text:"📝 Заявки",callback_data:"adm:requests"},{text:"📊 Статистика",callback_data:"adm:stats"}],
     [{text:"🎄 Ивент",callback_data:"adm:event"},{text:"📢 Рассылка",callback_data:"adm:broadcast"}],
-    [{text:"⭐ Выдать CARDS PREMIUM",callback_data:"adm:premium"}],\n    [{text:"Экономика и события",callback_data:"adm:economy"}]
+    [{text:"⭐ Выдать CARDS PREMIUM",callback_data:"adm:premium"}],
+    [{text:"Экономика и события",callback_data:"adm:economy"}]
   ])});
 }
 async function bonusAllMenu(env,chatId) {
