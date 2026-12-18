@@ -170,6 +170,7 @@ async function onMessage(m, env) {
   if (lower === "/interest") return bankInterest(env,chatId,userId);
   if (lower.startsWith("/gift ")) return giftCard(m,env);
   if (lower.startsWith("/trade ")) return createCardTrade(m,env);
+  if (lower.startsWith("/duel ")) return createCollectionDuel(m,env);
   if (lower === "/auctions" || lower === "аукцион") return auctionList(env,chatId);
   if (lower.startsWith("/auction ")) return createAuction(m,env);
   if (lower.startsWith("/bid ")) return bidAuction(m,env);
@@ -445,6 +446,7 @@ async function onCallback(q, env) {
   if (data.startsWith("penplayer:")) return choosePenaltyPlayer(env, msg.chat.id, String(q.from.id), Number(data.split(":")[1]));
   if (data.startsWith("penshot:")) return finishPenalty(env, msg.chat.id, String(q.from.id), data.split(":")[1]);
   if (data.startsWith("trade:")) return cardTradeCallback(q,env);
+  if (data.startsWith("duel:")) return collectionDuelCallback(q,env);
   if (data === "collection") return collection(env, msg.chat.id, String(q.from.id));
   if (data === "market") return market(env, msg.chat.id, String(q.from.id));
   if (data === "stats") return stats(env, msg.chat.id, String(q.from.id));
@@ -920,6 +922,52 @@ async function runScheduledEvents(env){
   await env.DB.prepare("UPDATE scheduled_events SET status='sent' WHERE id=? AND status='sending'").bind(event.id).run();
   console.log("Scheduled event sent",event.id,"delivered",delivered);
  }
+}
+
+
+async function createCollectionDuel(m,env){
+ const username=String((m.text||"").trim().split(/\s+/)[1]||"").replace(/^@/,""),uid=String(m.from.id);
+ if(!username)return send(env,m.chat.id,"Формат: /duel @username");
+ const target=await env.DB.prepare("SELECT telegram_id,username,first_name FROM users WHERE username=? COLLATE NOCASE").bind(username).first();
+ if(!target||target.telegram_id===uid)return send(env,m.chat.id,"Игрок не найден или это ты.");
+ const [a,b]=await Promise.all([
+  env.DB.prepare("SELECT COUNT(*) n FROM user_cards WHERE telegram_id=? AND quantity>0").bind(uid).first(),
+  env.DB.prepare("SELECT COUNT(*) n FROM user_cards WHERE telegram_id=? AND quantity>0").bind(target.telegram_id).first()
+ ]);
+ if(!a?.n||!b?.n)return send(env,m.chat.id,"У обоих игроков должна быть хотя бы одна карточка.");
+ const r=await env.DB.prepare("INSERT INTO collection_duels(challenger_id,opponent_id,created_at) VALUES(?,?,?)").bind(uid,target.telegram_id,Math.floor(Date.now()/1000)).run();
+ await send(env,target.telegram_id,"<b>Вызов на дуэль коллекций</b>\n"+esc(nameOf(m.from))+" вызывает тебя. Победит коллекция с большей суммарной силой пяти лучших карточек.",{reply_markup:kb([[{text:"Принять",callback_data:"duel:accept:"+r.meta.last_row_id},{text:"Отклонить",callback_data:"duel:reject:"+r.meta.last_row_id}]])});
+ return send(env,m.chat.id,"Вызов отправлен @"+esc(username)+".");
+}
+async function collectionDuelCallback(q,env){
+ const [,action,idText]=(q.data||"").split(":"),id=Number(idText),uid=String(q.from.id);
+ const d=await env.DB.prepare("SELECT * FROM collection_duels WHERE id=? AND status='pending'").bind(id).first();
+ if(!d||d.opponent_id!==uid)return tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"Вызов недоступен."});
+ if(action==="reject"){
+  const rejected=await env.DB.prepare("UPDATE collection_duels SET status='declined' WHERE id=? AND status='pending' AND opponent_id=?").bind(id,uid).run();
+  await send(env,d.challenger_id,"Твой вызов на дуэль коллекций отклонён.");
+  return send(env,q.message.chat.id,rejected.meta?.changes?"Дуэль отклонена.":"Вызов уже обработан.");
+ }
+ if(action!=="accept")return;
+ const scoreFor=async playerId=>{
+  const r=await env.DB.prepare("SELECT c.name,c.rating,c.rarity,COALESCE(u.level,1) level FROM user_cards uc JOIN cards c ON c.id=uc.card_id LEFT JOIN card_upgrades u ON u.card_id=c.id AND u.telegram_id=uc.telegram_id WHERE uc.telegram_id=? AND uc.quantity>0 ORDER BY c.rating+(COALESCE(u.level,1)-1)*2+CASE c.rarity WHEN 'Rare' THEN 3 WHEN 'Epic' THEN 7 WHEN 'Legendary' THEN 12 WHEN 'Mythic' THEN 18 ELSE 0 END DESC LIMIT 5").bind(playerId).all();
+  const players=r.results||[];
+  return {score:players.reduce((sum,x)=>sum+(x.rating||0)+((x.level||1)-1)*2+({Common:0,Rare:3,Epic:7,Legendary:12,Mythic:18}[x.rarity]||0),0),names:players.map(x=>x.name)};
+ };
+ const [a,b]=await Promise.all([scoreFor(d.challenger_id),scoreFor(d.opponent_id)]);
+ if(!a.names.length||!b.names.length)return send(env,q.message.chat.id,"Дуэль отменена: у одного игрока больше нет карточек.");
+ const winner=a.score===b.score?null:a.score>b.score?d.challenger_id:d.opponent_id;
+ const lock=await env.DB.prepare("UPDATE collection_duels SET status='finished',winner_id=?,score_a=?,score_b=? WHERE id=? AND status='pending'").bind(winner,a.score,b.score,id).run();
+ if(!lock.meta?.changes)return send(env,q.message.chat.id,"Дуэль уже обработана.");
+ await env.DB.batch([
+  env.DB.prepare("UPDATE users SET points=points+? WHERE telegram_id=?").bind(winner?150:50,winner||d.challenger_id),
+  ...(winner?[]:[env.DB.prepare("UPDATE users SET points=points+50 WHERE telegram_id=?").bind(d.opponent_id)]),
+  env.DB.prepare("INSERT INTO season_progress(telegram_id,season,xp) VALUES(?,?,30) ON CONFLICT(telegram_id,season) DO UPDATE SET xp=xp+30").bind(d.challenger_id,seasonKey()),
+  env.DB.prepare("INSERT INTO season_progress(telegram_id,season,xp) VALUES(?,?,30) ON CONFLICT(telegram_id,season) DO UPDATE SET xp=xp+30").bind(d.opponent_id,seasonKey())
+ ]);
+ const result="<b>Дуэль коллекций завершена</b>\n\n"+a.score+" — "+b.score+"\n"+(winner===d.challenger_id?"Победил вызывающий игрок.":winner===d.opponent_id?"Победил соперник.":"Ничья.")+"\n\nПобедитель получает 150 очков. При ничьей оба получают по 50.";
+ await send(env,d.challenger_id,result);
+ return send(env,q.message.chat.id,result);
 }
 
 async function showTradeHistory(env,chatId,uid){
