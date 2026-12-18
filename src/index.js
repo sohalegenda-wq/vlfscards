@@ -157,8 +157,8 @@ async function onMessage(m, env) {
   if (lower === "/taskclaim pack") return claimTask(env,chatId,userId,"pack");
   if (lower === "/taskclaim cards") return claimTask(env,chatId,userId,"cards");
   if (lower === "/bank" || lower === "банк") return bankPage(env,chatId,userId);
-  if (lower.startsWith("/deposit ")) return bankMove(env,chatId,userId,"deposit",Number(text.split(/\\s+/)[1]));
-  if (lower.startsWith("/withdraw ")) return bankMove(env,chatId,userId,"withdraw",Number(text.split(/\\s+/)[1]));
+  if (lower.startsWith("/deposit ")) return bankMove(env,chatId,userId,"deposit",Number(text.split(/\s+/)[1]));
+  if (lower.startsWith("/withdraw ")) return bankMove(env,chatId,userId,"withdraw",Number(text.split(/\s+/)[1]));
   if (lower === "/interest") return bankInterest(env,chatId,userId);
   if (lower.startsWith("/gift ")) return giftCard(m,env);
   if (lower.startsWith("/trade ")) return createCardTrade(m,env);
@@ -189,7 +189,7 @@ async function onMessage(m, env) {
   if (lower === "/lineup" || lower === "состав") return lineupMenu(env, chatId, userId);
   if (lower === "/playbot") return playBot(env, chatId, userId);
   if (lower === "/id") return send(env, chatId, `Твой Telegram ID: <code>${userId}</code>`);
-  if (lower === "/help") return send(env, chatId, "<b>VLFS Cards</b>\n/pack — открыть пак\n/promo КОД — активировать промокод\n/penalty — серия пенальти\n/winter — зимний сезон, подарки и задания\n/event — ПХ Клуб VLFS\n/collection — мои карточки\n/market — рынок\n/stats — статистика\n/top — таблица игроков\n/id — мой ID\n/game — выбрать клуб и играть\n/lineup — настроить состав\n/playbot — матч против бота\n/premium — CARDS PREMIUM\n/cardadd — добавить авторскую карточку (Premium)\n/cup — статус NIGHT CUP и регистрация\nВ группе: /cupcreate, /cupdraw, /cupplay — управление турниром (админы)\nВ группе: /pvp @username — вызвать на матч");
+  if (lower === "/help") return send(env, chatId, "<b>VLFS Cards</b>\n/profile — профиль\n/daily — ежедневная награда\n/tasks — задания\n/trade @username МОЯ_КАРТА ИХ_КАРТА — обмен\n/gift @username ID — подарок\n/auctions — аукцион\n/season — сезонный пропуск\n/clan — клан\n/shop — магазин дня\n/pack — открыть пак\n/promo КОД — активировать промокод\n/penalty — серия пенальти\n/winter — зимний сезон, подарки и задания\n/event — ПХ Клуб VLFS\n/collection — мои карточки\n/market — рынок\n/stats — статистика\n/top — таблица игроков\n/id — мой ID\n/game — выбрать клуб и играть\n/lineup — настроить состав\n/playbot — матч против бота\n/premium — CARDS PREMIUM\n/cardadd — добавить авторскую карточку (Premium)\n/cup — статус NIGHT CUP и регистрация\nВ группе: /cupcreate, /cupdraw, /cupplay — управление турниром (админы)\nВ группе: /pvp @username — вызвать на матч");
   if (lower.startsWith("/start") || lower === "меню" || lower === "menu") {
     return send(env, chatId, `<b>VLFS Cards</b>\n\nЗдесь можно собирать карточки игроков, обмениваться ими и открывать паки.\n\nОдин бесплатный пак доступен каждый час.`, mainKeyboard());
   }
@@ -627,13 +627,13 @@ async function dailyTasks(env,chatId,uid){
  const unique=await env.DB.prepare("SELECT COUNT(*) n FROM user_cards WHERE telegram_id=?").bind(uid).first();
  const claimed=await env.DB.prepare("SELECT mission_key FROM mission_claims WHERE telegram_id=? AND day=?").bind(uid,day).all();
  const done=new Set((claimed.results||[]).map(x=>x.mission_key));
- return send(env,chatId,"<b>Ежедневные задания</b>\n\n"+(done.has("pack")?"✅":"▫️")+" Открыть 3 пака: "+(opens?.n||0)+"/3 · /taskclaim pack\n"+(done.has("cards")?"✅":"▫️")+" Собрать 10 разных карточек: "+(unique?.n||0)+"/10 · /taskclaim cards");
+ return send(env,chatId,"<b>Ежедневные задания</b>\n\n"+(done.has("pack")?"✅":"▫️")+" Открыть 3 пака: "+(opens?.n||0)+"/3 · /taskclaim pack\n"+(done.has("cards")?"✅":"▫️")+" Открыть 1 пак: "+(opens?.n||0)+"/1 · /taskclaim cards");
 }
 async function claimTask(env,chatId,uid,key){
  const day=utcDay(),done=await env.DB.prepare("SELECT 1 n FROM mission_claims WHERE telegram_id=? AND mission_key=? AND day=?").bind(uid,key,day).first();
  if(done)return send(env,chatId,"Это задание уже получено сегодня.");
- const check=key==="pack"?await env.DB.prepare("SELECT COUNT(*) n FROM open_log WHERE telegram_id=? AND date(opened_at,'unixepoch')=?").bind(uid,day).first():await env.DB.prepare("SELECT COUNT(*) n FROM user_cards WHERE telegram_id=?").bind(uid).first();
- const required=key==="pack"?3:10;
+ const check=await env.DB.prepare("SELECT COUNT(*) n FROM open_log WHERE telegram_id=? AND date(opened_at,'unixepoch')=?").bind(uid,day).first();
+ const required=key==="pack"?3:1;
  if((check?.n||0)<required)return send(env,chatId,"Задание ещё не выполнено.");
  await env.DB.batch([
   env.DB.prepare("INSERT INTO mission_claims(telegram_id,mission_key,day,claimed_at) VALUES(?,?,?,?)").bind(uid,key,day,Math.floor(Date.now()/1000)),
@@ -664,7 +664,7 @@ async function bankInterest(env,chatId,uid){
  return send(env,chatId,"Начислено "+reward+" очков. Бонус: 2% от вклада, максимум 100 в день.");
 }
 async function giftCard(m,env){
- const p=(m.text||"").trim().split(/\\s+/),username=(p[1]||"").replace(/^@/,""),cardId=Number(p[2]),uid=String(m.from.id);
+ const p=(m.text||"").trim().split(/\s+/),username=(p[1]||"").replace(/^@/,""),cardId=Number(p[2]),uid=String(m.from.id);
  if(!username||!Number.isInteger(cardId))return send(env,m.chat.id,"Формат: <code>/gift @username ID_КАРТОЧКИ</code>");
  const target=await env.DB.prepare("SELECT telegram_id FROM users WHERE username=? COLLATE NOCASE").bind(username).first();
  if(!target||target.telegram_id===uid)return send(env,m.chat.id,"Получатель не найден или это ты.");
@@ -678,14 +678,15 @@ async function giftCard(m,env){
  return send(env,m.chat.id,"Карточка #"+cardId+" отправлена игроку @"+esc(username)+".");
 }
 async function createCardTrade(m,env){
- const p=(m.text||"").trim().split(/\\s+/),username=(p[1]||"").replace(/^@/,""),offer=Number(p[2]),want=Number(p[3]),uid=String(m.from.id);
+ const p=(m.text||"").trim().split(/\s+/),username=(p[1]||"").replace(/^@/,""),offer=Number(p[2]),want=Number(p[3]),uid=String(m.from.id);
  if(!username||!Number.isInteger(offer)||!Number.isInteger(want)||offer===want)return send(env,m.chat.id,"Формат: <code>/trade @username МОЯ_КАРТА ID_ЖЕЛАЕМОЙ</code>");
  const target=await env.DB.prepare("SELECT telegram_id FROM users WHERE username=? COLLATE NOCASE").bind(username).first();
  const [a,b]=await Promise.all([env.DB.prepare("SELECT quantity FROM user_cards WHERE telegram_id=? AND card_id=?").bind(uid,offer).first(),target?env.DB.prepare("SELECT quantity FROM user_cards WHERE telegram_id=? AND card_id=?").bind(target.telegram_id,want).first():Promise.resolve(null)]);
  if(!target||target.telegram_id===uid||!a?.quantity||!b?.quantity)return send(env,m.chat.id,"Проверь игрока и наличие обеих карточек.");
  const r=await env.DB.prepare("INSERT INTO card_trades(from_user,to_user,offer_card,want_card,created_at) VALUES(?,?,?,?,?)").bind(uid,target.telegram_id,offer,want,Math.floor(Date.now()/1000)).run();
  const card=await env.DB.prepare("SELECT name FROM cards WHERE id=?").bind(offer).first(),wanted=await env.DB.prepare("SELECT name FROM cards WHERE id=?").bind(want).first();
- return send(env,m.chat.id,"Предложение обмена отправлено @"+esc(username)+":\n"+esc(card?.name||offer)+" на "+esc(wanted?.name||want),{reply_markup:kb([[{text:"Принять обмен",callback_data:"trade:accept:"+r.meta.last_row_id},{text:"Отклонить",callback_data:"trade:reject:"+r.meta.last_row_id}]])});
+ await send(env,target.telegram_id,"<b>Предложение обмена</b>\nТебе предлагают: "+esc(wanted?.name||want)+" за "+esc(card?.name||offer),{reply_markup:kb([[{text:"Принять обмен",callback_data:"trade:accept:"+r.meta.last_row_id},{text:"Отклонить",callback_data:"trade:reject:"+r.meta.last_row_id}]])});
+ return send(env,m.chat.id,"Предложение отправлено @"+esc(username)+".");
 }
 async function cardTradeCallback(q,env){
  const [,action,idText]=(q.data||"").split(":"),id=Number(idText),uid=String(q.from.id),t=await env.DB.prepare("SELECT * FROM card_trades WHERE id=? AND status='pending'").bind(id).first();
@@ -706,7 +707,7 @@ async function cardTradeCallback(q,env){
  return send(env,q.message.chat.id,"Обмен завершён. Карточки переданы.");
 }
 async function createAuction(m,env){
- const p=(m.text||"").trim().split(/\\s+/),uid=String(m.from.id),card=Number(p[1]),price=Number(p[2]),hours=Number(p[3]||24);
+ const p=(m.text||"").trim().split(/\s+/),uid=String(m.from.id),card=Number(p[1]),price=Number(p[2]),hours=Number(p[3]||24);
  if(!Number.isInteger(card)||!Number.isInteger(price)||price<1||!Number.isInteger(hours)||hours<1||hours>168)return send(env,m.chat.id,"Формат: <code>/auction ID_КАРТЫ СТАРТ_ЦЕНА ЧАСЫ</code> (1–168 ч.)");
  const own=await env.DB.prepare("SELECT quantity FROM user_cards WHERE telegram_id=? AND card_id=?").bind(uid,card).first();
  if(!own?.quantity)return send(env,m.chat.id,"У тебя нет этой карточки.");
@@ -725,7 +726,7 @@ async function auctionList(env,chatId){
  return send(env,chatId,"<b>Аукцион</b>\n\n"+(lines.join("\n\n")||"Активных лотов нет.")+"\n\nВыставить: /auction ID ЦЕНА ЧАСЫ");
 }
 async function bidAuction(m,env){
- const p=(m.text||"").trim().split(/\\s+/),id=Number(p[1]),amount=Number(p[2]),uid=String(m.from.id);
+ const p=(m.text||"").trim().split(/\s+/),id=Number(p[1]),amount=Number(p[2]),uid=String(m.from.id);
  if(!Number.isInteger(id)||!Number.isInteger(amount)||amount<1)return send(env,m.chat.id,"Формат: <code>/bid ID_ЛОТА СТАВКА</code>");
  const a=await env.DB.prepare("SELECT * FROM card_auctions WHERE id=? AND status='active'").bind(id).first(),u=await env.DB.prepare("SELECT points FROM users WHERE telegram_id=?").bind(uid).first();
  if(!a||a.ends_at<=Math.floor(Date.now()/1000))return send(env,m.chat.id,"Аукцион завершён или не найден.");
@@ -736,7 +737,7 @@ async function bidAuction(m,env){
  return send(env,m.chat.id,"Ставка принята: "+amount+" очков. Деньги спишутся только после завершения аукциона.");
 }
 async function closeAuction(m,env){
- const p=(m.text||"").trim().split(/\\s+/),id=Number(p[1]),uid=String(m.from.id);
+ const p=(m.text||"").trim().split(/\s+/),id=Number(p[1]),uid=String(m.from.id);
  if(!Number.isInteger(id))return send(env,m.chat.id,"Формат: /auctionclose ID");
  const a=await env.DB.prepare("SELECT * FROM card_auctions WHERE id=? AND status='active'").bind(id).first();
  if(!a||a.seller_id!==uid&&!isAdmin(uid,env))return send(env,m.chat.id,"Лот не найден или нет доступа.");
@@ -761,7 +762,7 @@ async function closeAuction(m,env){
  return send(env,m.chat.id,"Аукцион завершён. Карточка продана за "+a.current_price+" очков.");
 }
 async function evolveCard(m,env){
- const p=(m.text||"").trim().split(/\\s+/),id=Number(p[1]),uid=String(m.from.id);
+ const p=(m.text||"").trim().split(/\s+/),id=Number(p[1]),uid=String(m.from.id);
  if(!Number.isInteger(id))return send(env,m.chat.id,"Формат: /evolve ID_КАРТОЧКИ");
  const own=await env.DB.prepare("SELECT quantity FROM user_cards WHERE telegram_id=? AND card_id=?").bind(uid,id).first();
  if((own?.quantity||0)<3)return send(env,m.chat.id,"Для эволюции нужны 3 копии одной карточки.");
@@ -772,7 +773,7 @@ async function evolveCard(m,env){
  return send(env,m.chat.id,"Эволюция завершена. Уровень карточки повышен. Осталось копий: "+(own.quantity-2)+".");
 }
 async function recycleCard(m,env){
- const p=(m.text||"").trim().split(/\\s+/),id=Number(p[1]),count=Number(p[2]||1),uid=String(m.from.id);
+ const p=(m.text||"").trim().split(/\s+/),id=Number(p[1]),count=Number(p[2]||1),uid=String(m.from.id);
  if(!Number.isInteger(id)||!Number.isInteger(count)||count<1)return send(env,m.chat.id,"Формат: /recycle ID КОЛИЧЕСТВО");
  const row=await env.DB.prepare("SELECT uc.quantity,c.rarity FROM user_cards uc JOIN cards c ON c.id=uc.card_id WHERE uc.telegram_id=? AND uc.card_id=?").bind(uid,id).first();
  if(!row||row.quantity<count)return send(env,m.chat.id,"Недостаточно копий этой карточки.");
@@ -811,7 +812,7 @@ async function createClan(m,env){
  }catch{return send(env,m.chat.id,"Название или тег уже заняты.");}
 }
 async function joinClan(m,env){
- const tag=String((m.text||"").trim().split(/\\s+/)[1]||"").toUpperCase(),uid=String(m.from.id);
+ const tag=String((m.text||"").trim().split(/\s+/)[1]||"").toUpperCase(),uid=String(m.from.id);
  if(!tag)return send(env,m.chat.id,"Формат: /clanjoin TAG");
  const own=await env.DB.prepare("SELECT 1 n FROM clan_members WHERE telegram_id=?").bind(uid).first(),clan=await env.DB.prepare("SELECT id FROM clan_groups WHERE tag=? COLLATE NOCASE").bind(tag).first();
  if(own||!clan)return send(env,m.chat.id,own?"Ты уже состоишь в клане.":"Клан не найден.");
@@ -842,7 +843,7 @@ async function dailyShop(env,chatId){
  return send(env,chatId,"<b>Магазин дня</b>\n\n"+(r.results||[]).map(x=>"#"+x.card_id+" "+esc(x.name)+" · "+esc(x.rarity)+" · "+x.price+" очков · остаток "+x.stock+"\n/shopbuy "+x.card_id).join("\n\n"));
 }
 async function buyDailyShop(m,env){
- const id=Number((m.text||"").trim().split(/\\s+/)[1]),uid=String(m.from.id),day=utcDay();
+ const id=Number((m.text||"").trim().split(/\s+/)[1]),uid=String(m.from.id),day=utcDay();
  if(!Number.isInteger(id))return send(env,m.chat.id,"Формат: /shopbuy ID_КАРТЫ");
  const item=await env.DB.prepare("SELECT price,stock FROM daily_shop WHERE shop_day=? AND card_id=?").bind(day,id).first(),user=await env.DB.prepare("SELECT points FROM users WHERE telegram_id=?").bind(uid).first();
  if(!item||item.stock<1)return send(env,m.chat.id,"Товар закончился или магазин обновился.");
@@ -932,7 +933,7 @@ async function grantAllBonus(env,chatId,amount) {
 }
 async function setAllBonus(m,env) {
   if(!await adminOnly(m,env))return;
-  const amount=Number((m.text||"").trim().split(/\\s+/)[1]);
+  const amount=Number((m.text||"").trim().split(/\s+/)[1]);
   if(!Number.isInteger(amount)||amount<1||amount>100)return send(env,m.chat.id,"Формат: <code>/bonusall КОЛИЧЕСТВО</code> (1–100).");
   return grantAllBonus(env,m.chat.id,amount);
 }
@@ -1279,7 +1280,7 @@ function runMatch(home,away){
 async function playBot(env,chatId,uid){
  const p=await env.DB.prepare("SELECT club,lineup_json FROM pvp_profiles WHERE telegram_id=?").bind(uid).first();
  if(!p)return gameMenu(env,chatId,uid);
- let home;try{home=await loadTeam(env,p.club,p.lineup_json);}catch{return send(env,chatId,"Для матча выбери минимум 7 игроков в составе.");}
+ let home;try{home=await loadTeam(env,p.club,p.lineup_json,uid);}catch{return send(env,chatId,"Для матча выбери минимум 7 игроков в составе.");}
  const r=await env.DB.prepare("SELECT id,name,position,rating FROM cards WHERE active=1 ORDER BY RANDOM() LIMIT 11").all();
  const players=r.results||[];
  if(players.length<7)return send(env,chatId,"В базе пока недостаточно карточек для соперника.");
@@ -1314,7 +1315,7 @@ async function handlePvpCallback(q,env){
   const ownA=await env.DB.prepare("SELECT COUNT(*) n FROM user_cards WHERE telegram_id=? AND quantity>0 AND card_id IN ("+idsA.map(()=>"?").join(",")+")").bind(m.opponent_id,...idsA).first();
   if((ownH?.n||0)!==idsH.length||(ownA?.n||0)!==idsA.length)return send(env,m.chat_id,"Матч отменён: один из составов изменился, карточки больше не принадлежат владельцу.");
   const claim=await env.DB.prepare("UPDATE pvp_matches SET status='playing' WHERE id=? AND status='pending'").bind(id).run();if(!claim.meta?.changes)return;
-  const [h,a]=await Promise.all([loadTeam(env,m.home_club,m.home_lineup),loadTeam(env,m.away_club,m.away_lineup)]);
+  const [h,a]=await Promise.all([loadTeam(env,m.home_club,m.home_lineup,m.challenger_id),loadTeam(env,m.away_club,m.away_lineup,m.opponent_id)]);
   const result=runMatch(h,a);
   await env.DB.prepare("UPDATE pvp_matches SET status='finished',result_text=?,finished_at=? WHERE id=?").bind(result.text,Math.floor(Date.now()/1000),id).run();
   return send(env,m.chat_id,"⚽ <b>VLFS PvP · РЕЗУЛЬТАТ</b>\n\n"+result.text);
