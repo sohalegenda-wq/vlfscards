@@ -212,7 +212,7 @@ async function onMessage(m, env) {
   if (lower === "/lineup" || lower === "состав") return lineupMenu(env, chatId, userId);
   if (lower === "/playbot") return playBot(env, chatId, userId);
   if (lower === "/id") return send(env, chatId, `Твой Telegram ID: <code>${userId}</code>`);
-  if (lower === "/help") return send(env, chatId, "<b>VLFS Cards</b>\n/profile — профиль\n/daily — ежедневная награда\n/tasks — задания\n/trade @username МОЯ_КАРТА ИХ_КАРТА — обмен\n/gift @username ID — подарок\n/auctions — аукцион\n/season — сезонный пропуск\n/clan — клан\n/shop — магазин дня\n/pack — открыть пак\n/promo КОД — активировать промокод\n/penalty — серия пенальти\n/winter — зимний сезон, подарки и задания\n/event — ПХ Клуб VLFS\n/collection — мои карточки\n/market — рынок\n/stats — статистика\n/top — таблица игроков\n/id — мой ID\n/game — выбрать клуб и играть\n/lineup — настроить состав\n/playbot — матч против бота\n/premium — CARDS PREMIUM\n/cardadd — добавить авторскую карточку (Premium)\n/cup — статус NIGHT CUP и регистрация\nВ группе: /cupcreate, /cupdraw, /cupplay — управление турниром (админы)\nВ группе: /pvp @username — вызвать на матч");
+  if (lower === "/help") return send(env, chatId, "<b>VLFS Cards</b>\n/profile — профиль\n/daily — ежедневная награда\n/tasks — задания\n/trade @username МОЯ_КАРТА ИХ_КАРТА — обмен\n/gift @username ID — подарок\n/auctions — аукцион\n/season — сезонный пропуск\n/clan — клан\n/shop — магазин дня\n/pack — открыть пак\n/promo КОД — активировать промокод\n/penalty — серия пенальти\n/winter — зимний сезон, подарки и задания\n/event — ПХ Клуб VLFS\n/collection — мои карточки\n/market — рынок\n/stats — статистика\n/top — таблица игроков\n/id — мой ID\n/game — выбрать клуб и играть\n/lineup — настроить состав\n/playbot — матч против бота\n/premium — CARDS PREMIUM\n/cardadd Имя|Клуб|Позиция|Внешность — авторская карточка (Premium)\n/cup — статус NIGHT CUP и регистрация\nВ группе: /cupcreate, /cupdraw, /cupplay — управление турниром (админы)\nВ группе: /pvp @username — вызвать на матч");
   if (lower.startsWith("/start") || lower === "меню" || lower === "menu") {
     return send(env, chatId, `<b>VLFS Cards</b>\n\nЗдесь можно собирать карточки игроков, обмениваться ими и открывать паки.\n\nОдин бесплатный пак доступен каждый час.`, mainKeyboard());
   }
@@ -415,7 +415,7 @@ async function onCallback(q, env) {
     if(a==="stats") return adminStats(fake,env);
     if(a==="event") return eventStats(fake,env);
     if(a==="broadcast") return send(env,msg.chat.id,"<b>Рассылка</b>\\n/announce all Текст\\n/announce users Текст\\n/announce chats Текст\\n/broadcaststats",{reply_markup:adminBackKb()});
-    if(a==="promos") return send(env,msg.chat.id,"<b>Промокоды VLFS</b>\n<code>/promocreate КОД points|spins КОЛИЧЕСТВО ЛИМИТ [ЧАСЫ]</code>\n<code>/promocodes</code> — список\n<code>/promodelete КОД</code> — отключить\nЛимит 0 означает без ограничений.",{reply_markup:adminBackKb()});
+    if(a==="economy") return send(env,msg.chat.id,"<b>Экономика и события</b>\\n/limitedpack CARD_ID ЦЕНА КОЛИЧЕСТВО ЧАСЫ НАЗВАНИЕ — создать лимитированный пак\\n/limitedpacks — список\\n/eventcreate МИНУТЫ НАЗВАНИЕ|ТЕКСТ — запланировать событие\\n/events — список событий\\n/eventcancel ID — отменить событие",{reply_markup:adminBackKb()});\n    if(a==="promos") return send(env,msg.chat.id,"<b>Промокоды VLFS</b>\n<code>/promocreate КОД points|spins КОЛИЧЕСТВО ЛИМИТ [ЧАСЫ]</code>\n<code>/promocodes</code> — список\n<code>/promodelete КОД</code> — отключить\nЛимит 0 означает без ограничений.",{reply_markup:adminBackKb()});
     if(a==="bonusmenu") return bonusAllMenu(env,msg.chat.id);
     if(a.startsWith("bonusall:")) return grantAllBonus(env,msg.chat.id,Number(a.split(":")[1]));
   }
@@ -548,10 +548,10 @@ async function premiumPage(env,chatId,uid){
 async function addCustomCard(m,env){
  const uid=String(m.from.id);if(!await hasPremium(env,uid))return send(env,m.chat.id,"Добавление карточек доступно только с CARDS PREMIUM. Команда /premium.");
  const p=(m.text||"").slice(9).split("|").map(x=>x.trim());
- if(p.length!==5||p.some(x=>!x)||p.some(x=>x.length>60))return send(env,m.chat.id,"Формат:\n<code>/cardadd Имя|Клуб|Позиция|Внешность|Коллекция</code>");
+ if(p.length!==4||p.some(x=>!x)||p.some(x=>x.length>60))return send(env,m.chat.id,"Формат:\n<code>/cardadd Имя|Клуб|Позиция|Внешность</code>");
  const count=await env.DB.prepare("SELECT COUNT(*) n FROM cards WHERE owner_id=?").bind(uid).first();if(count.n>=5)return send(env,m.chat.id,"Лимит: максимум 5 авторских карточек.");
- const [name,club,position,appearance,collection]=p;
- const r=await env.DB.prepare("INSERT INTO cards(name,collection,club,position,rating,appearance,chance,points,active,owner_id) VALUES(?,?,?,?,0,?,0.01,10,0,?)").bind(name,collection,club,position,appearance,uid).run();
+ const [name,club,position,appearance]=p;
+ const r=await env.DB.prepare("INSERT INTO cards(name,collection,club,position,rating,appearance,chance,points,active,owner_id) VALUES(?,'',?,?,0,?,0.01,10,0,?)").bind(name,club,position,appearance,uid).run();
  return send(env,m.chat.id,"Карточка отправлена администрации на проверку. ID: <code>"+r.meta.last_row_id+"</code>");
 }
 async function premiumGrant(m,env){
@@ -616,7 +616,7 @@ async function openPack(m, env) {
 }
 
 async function collection(env, chatId, uid) {
-  const rows = await env.DB.prepare("SELECT c.id,c.name,c.collection,c.rarity,c.club,c.position,c.rating,c.appearance,uc.quantity FROM user_cards uc JOIN cards c ON c.id=uc.card_id WHERE uc.telegram_id=? ORDER BY c.name").bind(uid).all();
+  const rows = await env.DB.prepare("SELECT c.id,c.name,c.rarity,c.club,c.position,c.rating,c.appearance,uc.quantity FROM user_cards uc JOIN cards c ON c.id=uc.card_id WHERE uc.telegram_id=? ORDER BY c.name").bind(uid).all();
   if (!rows.results?.length) return send(env, chatId, "Коллекция пока пустая. Открой пак, чтобы получить первую карточку.");
   const lines = rows.results.map(c => `<b>#${c.id} ${esc(c.name)}</b> ×${c.quantity}\n🏟 ${esc(c.club)} · ${esc(c.position)}\n✨ ${esc(c.rarity || "Common")}`);
   return send(env, chatId, `📚 <b>Твоя коллекция</b>\n\n${lines.join("\n\n")}`);
@@ -1054,7 +1054,7 @@ async function adminMenu(env,chatId) {
     [{text:"🎟 Крутки всем",callback_data:"adm:bonusmenu"},{text:"🎟 Промокоды",callback_data:"adm:promos"}],
     [{text:"📝 Заявки",callback_data:"adm:requests"},{text:"📊 Статистика",callback_data:"adm:stats"}],
     [{text:"🎄 Ивент",callback_data:"adm:event"},{text:"📢 Рассылка",callback_data:"adm:broadcast"}],
-    [{text:"⭐ Выдать CARDS PREMIUM",callback_data:"adm:premium"}]
+    [{text:"⭐ Выдать CARDS PREMIUM",callback_data:"adm:premium"}],\n    [{text:"Экономика и события",callback_data:"adm:economy"}]
   ])});
 }
 async function bonusAllMenu(env,chatId) {
@@ -1084,10 +1084,10 @@ async function adminOnly(m, env) {
 async function addCard(m, env) {
   if (!await adminOnly(m,env)) return;
   const raw=(m.text||"").slice(9).trim(), p=raw.split("|").map(x=>x.trim());
-  if (p.length<7) return send(env,m.chat.id,"Формат:\n<code>/addcard Имя|Клуб|Позиция|Внешность|Шанс|Коллекция|Очки</code>");
-  const [name,club,position,appearance,chance,collection,points]=p;
-  const r=await env.DB.prepare("INSERT INTO cards (name,club,position,rating,appearance,chance,collection,points) VALUES (?,?,?,?,?,?,?,?)")
-    .bind(name,club,position,0,appearance,Math.max(0.01,Number(chance)||1),collection,Math.max(0,Number(points)||0)).run();
+  if (p.length<6) return send(env,m.chat.id,"Формат:\n<code>/addcard Имя|Клуб|Позиция|Внешность|Шанс|Очки</code>");
+  const [name,club,position,appearance,chance,points]=p;
+  const r=await env.DB.prepare("INSERT INTO cards (name,collection,club,position,rating,appearance,chance,points) VALUES (?,'',?,?,0,?,?,?)")
+    .bind(name,club,position,appearance,Math.max(0.01,Number(chance)||1),Math.max(0,Number(points)||0)).run();
   return send(env,m.chat.id,`Карточка «${esc(name)}» добавлена. ID: ${r.meta.last_row_id}`);
 }
 async function listCards(m,env) {
