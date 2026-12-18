@@ -176,7 +176,7 @@ async function onMessage(m, env) {
   if (lower.startsWith("/eventcreate ")) return createScheduledEvent(m,env);
   if (lower === "/events") return listScheduledEvents(m,env);
   if (lower.startsWith("/eventcancel ")) return cancelScheduledEvent(m,env);
-  if (lower === "/history") return tradeHistory(env,chatId,userId);
+  if (lower === "/history") return showTradeHistory(env,chatId,userId);
   if (lower === "/achievements") return achievementsPage(env,chatId,userId);
   if (lower.startsWith("/achievementclaim ")) return claimAchievement(m,env);
   if (lower === "/clantop") return clanTop(env,chatId);
@@ -197,7 +197,7 @@ async function onMessage(m, env) {
   if (lower.startsWith("/limitedcreate ")) return createLimitedPack(m,env);
   if (lower === "/limited" || lower === "лимитированные паки") return limitedPacks(env,chatId);
   if (lower.startsWith("/limitedbuy ")) return buyLimitedPack(m,env);
-  if (lower === "/trades" || lower === "история обменов") return tradeHistory(env,chatId,userId);
+  if (lower === "/trades" || lower === "история обменов") return showTradeHistory(env,chatId,userId);
   if (lower === "/premium") return premiumPage(env,chatId,userId);
   if (lower.startsWith("/cardadd ")) return addCustomCard(m,env);
   if (lower.startsWith("/premiumgrant ")) return premiumGrant(m,env);
@@ -920,7 +920,7 @@ async function runScheduledEvents(env){
  }
 }
 
-async function tradeHistory(env,chatId,uid){
+async function showTradeHistory(env,chatId,uid){
  const rows=await env.DB.prepare("SELECT h.card_a,h.card_b,h.completed_at,CASE WHEN h.user_a=? THEN h.user_b ELSE h.user_a END other_id,CASE WHEN h.user_a=? THEN 'out' ELSE 'in' END direction FROM trade_history h WHERE h.user_a=? OR h.user_b=? ORDER BY h.id DESC LIMIT 15").bind(uid,uid,uid,uid).all();
  if(!rows.results?.length)return send(env,chatId,"История обменов пока пуста.");
  const lines=[];
