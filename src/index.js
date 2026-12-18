@@ -218,7 +218,7 @@ async function onMessage(m, env) {
   if (lower === "/lineup" || lower === "состав") return lineupMenu(env, chatId, userId);
   if (lower === "/playbot") return playBot(env, chatId, userId);
   if (lower === "/id") return send(env, chatId, `Твой Telegram ID: <code>${userId}</code>`);
-  if (lower === "/help") return send(env, chatId, "<b>VLFS Cards</b>\n/profile — профиль\n/daily — ежедневная награда\n/tasks — задания\n/trade @username МОЯ_КАРТА ИХ_КАРТА — обмен\n/gift @username ID — подарок\n/auctions — аукцион\n/season — сезонный пропуск\n/clan — клан\n/shop — магазин дня\n/pack — открыть пак\n/promo КОД — активировать промокод\n/penalty — серия пенальти\n/winter — зимний сезон, подарки и задания\n/event — ПХ Клуб VLFS\n/collection — мои карточки\n/market — рынок\n/stats — статистика\n/top — таблица игроков\n/id — мой ID\n/game — выбрать клуб и играть\n/lineup — настроить состав\n/playbot — матч против бота\n/premium — CARDS PREMIUM\n/cardadd Имя|Клуб|Позиция|Внешность — авторская карточка (Premium)\n/cup — статус NIGHT CUP и регистрация\nВ группе: /cupcreate, /cupdraw, /cupplay — управление турниром (админы)\nВ группе: /pvp @username — вызвать на матч");
+  if (lower === "/help") return send(env, chatId, "<b>VLFS Cards · команды</b>\n\n<b>Карточки</b>\n/pack — открыть пак\n/collection — мои карточки\n/gift @username ID — подарить карточку\n/trade @username МОЯ_КАРТА ИХ_КАРТА — предложить обмен\n/trades — история обменов\n/evolve ID — улучшить карточку за 3 копии\n/recycle ID КОЛИЧЕСТВО — обменять копии на очки\n\n<b>Экономика</b>\n/daily — ежедневная награда\n/tasks — ежедневные задания\n/bank — банк\n/deposit СУММА и /withdraw СУММА — перевод очков\n/interest — банковский бонус\n/shop — магазин дня\n/shopbuy ID — купить карточку\n/limitedpacks — лимитированные паки\n/limitedbuy ID — купить лимитированный пак\n/auctions — список аукционов\n/auction ID ЦЕНА ЧАСЫ — выставить карточку\n/bid ID СТАВКА — сделать ставку\n\n<b>Прогресс и сообщество</b>\n/profile — профиль\n/season — сезонный пропуск\n/seasonclaim — забрать награду уровня\n/achievements — достижения\n/topcards — топ коллекционеров\n/clan — клан\n/clancreate TAG|Название — создать клан\n/clanjoin TAG — вступить\n/clantop — топ кланов\n/events — предстоящие события\n\n<b>Остальное</b>\n/promo КОД — активировать промокод\n/penalty — серия пенальти\n/winter — зимний сезон\n/market — рынок\n/game — клуб и матчи\n/lineup — состав\n/playbot — матч против бота\n/premium — CARDS PREMIUM\n/cup — NIGHT CUP\n/id — мой Telegram ID\n\nАдмины: /eventcreate МИНУТЫ НАЗВАНИЕ|ТЕКСТ — запланировать рассылку; /eventcancel ID — отменить.");
   if (lower.startsWith("/start") || lower === "меню" || lower === "menu") {
     return send(env, chatId, `<b>VLFS Cards</b>\n\nЗдесь можно собирать карточки игроков, обмениваться ими и открывать паки.\n\nОдин бесплатный пак доступен каждый час.`, mainKeyboard());
   }
@@ -730,7 +730,7 @@ async function cardTradeCallback(q,env){
  if(!t||t.to_user!==uid)return tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"Предложение недоступно."});
  if(action==="reject"){
   const rejected=await env.DB.prepare("UPDATE card_trades SET status='rejected' WHERE id=? AND status='pending' AND to_user=?").bind(id,uid).run();
-  return send(env,q.message.chat.id,rejected.meta?.changes?"Обмен отклонён.":"Предложение уже обработано.");
+  if(rejected.meta?.changes)await tg(env,"sendMessage",{chat_id:t.from_user,text:"Твоё предложение обмена #"+id+" отклонено."});\n  return send(env,q.message.chat.id,rejected.meta?.changes?"Обмен отклонён.":"Предложение уже обработано.");
  }
  if(action!=="accept")return;
  const result=await env.DB.batch([
@@ -744,7 +744,7 @@ async function cardTradeCallback(q,env){
   env.DB.prepare("UPDATE card_trades SET status='completed' WHERE id=? AND status='processing'").bind(id)
  ]);
  if(!result?.[0]?.meta?.changes)return send(env,q.message.chat.id,"Обмен не выполнен: предложение уже обработано или одна из карточек больше недоступна.");
- return send(env,q.message.chat.id,"Обмен завершён. Карточки переданы.");
+ await tg(env,"sendMessage",{chat_id:t.from_user,text:"Обмен #"+id+" завершён. Карточки переданы обоим игрокам."});\n return send(env,q.message.chat.id,"Обмен завершён. Карточки переданы.");
 }
 async function createAuction(m,env){
  const p=(m.text||"").trim().split(/\s+/),uid=String(m.from.id),card=Number(p[1]),price=Number(p[2]),hours=Number(p[3]||24);
