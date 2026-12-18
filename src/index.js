@@ -638,8 +638,9 @@ async function dailyReward(env,chatId,uid){
  if(prior?.last_day===day)return send(env,chatId,"Ежедневная награда уже получена. Возвращайся завтра.");
  const yesterday=new Date(Date.now()-86400000).toISOString().slice(0,10),streak=prior?.last_day===yesterday?(prior.streak||0)+1:1;
  const reward=100+Math.min(streak-1,7)*25;
+ const claim=await env.DB.prepare("INSERT INTO daily_claims(telegram_id,last_day,streak) VALUES(?,?,?) ON CONFLICT(telegram_id) DO UPDATE SET last_day=excluded.last_day,streak=excluded.streak WHERE daily_claims.last_day<>excluded.last_day").bind(uid,day,streak).run();
+ if(!claim.meta?.changes)return send(env,chatId,"Ежедневная награда уже получена. Возвращайся завтра.");
  await env.DB.batch([
-  env.DB.prepare("INSERT INTO daily_claims(telegram_id,last_day,streak) VALUES(?,?,?) ON CONFLICT(telegram_id) DO UPDATE SET last_day=excluded.last_day,streak=excluded.streak").bind(uid,day,streak),
   env.DB.prepare("UPDATE users SET points=points+?,bonus_spins=COALESCE(bonus_spins,0)+1 WHERE telegram_id=?").bind(reward,uid),
   env.DB.prepare("INSERT INTO season_progress(telegram_id,season,xp) VALUES(?,?,20) ON CONFLICT(telegram_id,season) DO UPDATE SET xp=xp+20").bind(uid,seasonKey())
  ]);
