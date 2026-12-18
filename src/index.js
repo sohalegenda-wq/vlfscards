@@ -12,6 +12,7 @@ const MENU = {
     [{ text: "Профиль" }, { text: "Задания" }, { text: "Банк" }],
     [{ text: "Аукцион" }, { text: "Клан" }],
     [{ text: "Ежедневная награда" }, { text: "Сезон" }, { text: "Магазин дня" }],
+    [{ text: "Лимитированные паки" }, { text: "Достижения" }],
     [{ text: "Оставить заявку" }]
   ],
   resize_keyboard: true
@@ -177,11 +178,11 @@ async function onMessage(m, env) {
   if (lower === "/events") return listScheduledEvents(m,env);
   if (lower.startsWith("/eventcancel ")) return cancelScheduledEvent(m,env);
   if (lower === "/history") return showTradeHistory(env,chatId,userId);
-  if (lower === "/achievements") return achievementsPage(env,chatId,userId);
+  if (lower === "/achievements" || lower === "достижения") return achievementsPage(env,chatId,userId);
   if (lower.startsWith("/achievementclaim ")) return claimAchievement(m,env);
   if (lower === "/clantop") return clanTop(env,chatId);
   if (lower === "/topcards") return topCollectors(env,chatId);
-  if (lower === "/limitedpacks") return limitedPacks(env,chatId);
+  if (lower === "/limitedpacks" || lower === "лимитированные паки") return limitedPacks(env,chatId);
   if (lower.startsWith("/limitedbuy ")) return buyLimitedPack(m,env);
   if (lower.startsWith("/limitedpack ")) return createLimitedPack(m,env);
   if (lower === "/season" || lower === "сезон") return seasonPage(env,chatId,userId);
@@ -646,16 +647,18 @@ async function dailyReward(env,chatId,uid){
 }
 async function dailyTasks(env,chatId,uid){
  const day=utcDay(),opens=await env.DB.prepare("SELECT COUNT(*) n FROM open_log WHERE telegram_id=? AND date(opened_at,'unixepoch')=?").bind(uid,day).first();
- const unique=await env.DB.prepare("SELECT COUNT(*) n FROM user_cards WHERE telegram_id=?").bind(uid).first();
+ const unique=await env.DB.prepare("SELECT COUNT(*) n FROM user_cards WHERE telegram_id=? AND quantity>0").bind(uid).first();
  const claimed=await env.DB.prepare("SELECT mission_key FROM mission_claims WHERE telegram_id=? AND day=?").bind(uid,day).all();
  const done=new Set((claimed.results||[]).map(x=>x.mission_key));
- return send(env,chatId,"<b>Ежедневные задания</b>\n\n"+(done.has("pack")?"✅":"▫️")+" Открыть 3 пака: "+(opens?.n||0)+"/3 · /taskclaim pack\n"+(done.has("cards")?"✅":"▫️")+" Открыть 1 пак: "+(opens?.n||0)+"/1 · /taskclaim cards");
+ return send(env,chatId,"<b>Ежедневные задания</b>\n\n"+(done.has("pack")?"✅":"▫️")+" Открыть 3 пака: "+(opens?.n||0)+"/3 · /taskclaim pack\n"+(done.has("cards")?"✅":"▫️")+" Собрать 10 разных карточек: "+(unique?.n||0)+"/10 · /taskclaim cards");
 }
 async function claimTask(env,chatId,uid,key){
  const day=utcDay(),done=await env.DB.prepare("SELECT 1 n FROM mission_claims WHERE telegram_id=? AND mission_key=? AND day=?").bind(uid,key,day).first();
  if(done)return send(env,chatId,"Это задание уже получено сегодня.");
- const check=await env.DB.prepare("SELECT COUNT(*) n FROM open_log WHERE telegram_id=? AND date(opened_at,'unixepoch')=?").bind(uid,day).first();
- const required=key==="pack"?3:1;
+ const check=key==="pack"
+  ? await env.DB.prepare("SELECT COUNT(*) n FROM open_log WHERE telegram_id=? AND date(opened_at,'unixepoch')=?").bind(uid,day).first()
+  : await env.DB.prepare("SELECT COUNT(*) n FROM user_cards WHERE telegram_id=? AND quantity>0").bind(uid).first();
+ const required=key==="pack"?3:10;
  if((check?.n||0)<required)return send(env,chatId,"Задание ещё не выполнено.");
  await env.DB.batch([
   env.DB.prepare("INSERT INTO mission_claims(telegram_id,mission_key,day,claimed_at) VALUES(?,?,?,?)").bind(uid,key,day,Math.floor(Date.now()/1000)),
