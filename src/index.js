@@ -750,13 +750,16 @@ async function auctionList(env,chatId){
 async function bidAuction(m,env){
  const p=(m.text||"").trim().split(/\s+/),id=Number(p[1]),amount=Number(p[2]),uid=String(m.from.id);
  if(!Number.isInteger(id)||!Number.isInteger(amount)||amount<1)return send(env,m.chat.id,"Формат: <code>/bid ID_ЛОТА СТАВКА</code>");
- const a=await env.DB.prepare("SELECT * FROM card_auctions WHERE id=? AND status='active'").bind(id).first(),u=await env.DB.prepare("SELECT points FROM users WHERE telegram_id=?").bind(uid).first();
+ const a=await env.DB.prepare("SELECT * FROM card_auctions WHERE id=? AND status='active'").bind(id).first();
  if(!a||a.ends_at<=Math.floor(Date.now()/1000))return send(env,m.chat.id,"Аукцион завершён или не найден.");
  if(a.seller_id===uid||a.highest_bidder===uid)return send(env,m.chat.id,"Нельзя делать ставку на свой лот или повышать собственную ставку.");
- if(amount<=a.current_price||amount>(u?.points||0))return send(env,m.chat.id,"Ставка должна быть выше текущей и не превышать твои очки.");
- const r=await env.DB.prepare("UPDATE card_auctions SET current_price=?,highest_bidder=? WHERE id=? AND status='active' AND current_price=? AND (highest_bidder IS NULL OR highest_bidder<>?)").bind(amount,uid,id,a.current_price,uid).run();
- if(!r.meta?.changes)return send(env,m.chat.id,"Ставка изменилась одновременно. Обнови список.");
- return send(env,m.chat.id,"Ставка принята: "+amount+" очков. Деньги спишутся только после завершения аукциона.");
+ if(amount<=a.current_price)return send(env,m.chat.id,"Ставка должна быть выше текущей.");
+ const debit=await env.DB.prepare("UPDATE users SET points=points-? WHERE telegram_id=? AND points>=?").bind(amount,uid,amount).run();
+ if(!debit.meta?.changes)return send(env,m.chat.id,"Недостаточно очков.");
+ const update=await env.DB.prepare("UPDATE card_auctions SET current_price=?,highest_bidder=? WHERE id=? AND status='active' AND ends_at>? AND current_price=? AND (highest_bidder IS ?)").bind(amount,uid,id,Math.floor(Date.now()/1000),a.current_price,a.highest_bidder).run();
+ if(!update.meta?.changes){await env.DB.prepare("UPDATE users SET points=points+? WHERE telegram_id=?").bind(amount,uid).run();return send(env,m.chat.id,"Ставка изменилась одновременно. Деньги возвращены.");}
+ if(a.highest_bidder)await env.DB.prepare("UPDATE users SET points=points+? WHERE telegram_id=?").bind(a.current_price,a.highest_bidder).run();
+ return send(env,m.chat.id,"Ставка принята: "+amount+" очков. Сумма зарезервирована до окончания аукциона.");
 }
 async function closeAuction(m,env){
  const p=(m.text||"").trim().split(/\s+/),id=Number(p[1]),uid=String(m.from.id);
@@ -766,18 +769,8 @@ async function closeAuction(m,env){
  if(a.ends_at>Math.floor(Date.now()/1000))return send(env,m.chat.id,"Аукцион ещё идёт.");
  const lock=await env.DB.prepare("UPDATE card_auctions SET status='closed' WHERE id=? AND status='active'").bind(id).run();
  if(!lock.meta?.changes)return send(env,m.chat.id,"Лот уже закрыт.");
- if(!a.highest_bidder){
-  await env.DB.prepare("INSERT INTO user_cards(telegram_id,card_id,quantity) VALUES(?,?,1) ON CONFLICT(telegram_id,card_id) DO UPDATE SET quantity=quantity+1").bind(a.seller_id,a.card_id).run();
-  return send(env,m.chat.id,"Ставок не было. Карточка возвращена владельцу.");
- }
- const buyer=await env.DB.prepare("SELECT points FROM users WHERE telegram_id=?").bind(a.highest_bidder).first();
- if((buyer?.points||0)<a.current_price){
-  await env.DB.prepare("UPDATE card_auctions SET status='cancelled' WHERE id=?").bind(id).run();
-  await env.DB.prepare("INSERT INTO user_cards(telegram_id,card_id,quantity) VALUES(?,?,1) ON CONFLICT(telegram_id,card_id) DO UPDATE SET quantity=quantity+1").bind(a.seller_id,a.card_id).run();
-  return send(env,m.chat.id,"Победитель больше не может оплатить ставку. Лот отменён, карточка возвращена.");
- }
+ if(!a.highest_bidder){await env.DB.prepare("INSERT INTO user_cards(telegram_id,card_id,quantity) VALUES(?,?,1) ON CONFLICT(telegram_id,card_id) DO UPDATE SET quantity=quantity+1").bind(a.seller_id,a.card_id).run();return send(env,m.chat.id,"Ставок не было. Карточка возвращена владельцу.");}
  await env.DB.batch([
-  env.DB.prepare("UPDATE users SET points=points-? WHERE telegram_id=? AND points>=?").bind(a.current_price,a.highest_bidder,a.current_price),
   env.DB.prepare("UPDATE users SET points=points+? WHERE telegram_id=?").bind(a.current_price,a.seller_id),
   env.DB.prepare("INSERT INTO user_cards(telegram_id,card_id,quantity) VALUES(?,?,1) ON CONFLICT(telegram_id,card_id) DO UPDATE SET quantity=quantity+1").bind(a.highest_bidder,a.card_id)
  ]);
@@ -867,20 +860,15 @@ async function dailyShop(env,chatId){
 async function buyDailyShop(m,env){
  const id=Number((m.text||"").trim().split(/\s+/)[1]),uid=String(m.from.id),day=utcDay();
  if(!Number.isInteger(id))return send(env,m.chat.id,"Формат: /shopbuy ID_КАРТЫ");
- const item=await env.DB.prepare("SELECT price,stock FROM daily_shop WHERE shop_day=? AND card_id=?").bind(day,id).first(),user=await env.DB.prepare("SELECT points FROM users WHERE telegram_id=?").bind(uid).first();
+ const item=await env.DB.prepare("SELECT price,stock FROM daily_shop WHERE shop_day=? AND card_id=?").bind(day,id).first();
  if(!item||item.stock<1)return send(env,m.chat.id,"Товар закончился или магазин обновился.");
- if((user?.points||0)<item.price)return send(env,m.chat.id,"Недостаточно очков.");
+ const debit=await env.DB.prepare("UPDATE users SET points=points-? WHERE telegram_id=? AND points>=?").bind(item.price,uid,item.price).run();
+ if(!debit.meta?.changes)return send(env,m.chat.id,"Недостаточно очков.");
  const claim=await env.DB.prepare("UPDATE daily_shop SET stock=stock-1 WHERE shop_day=? AND card_id=? AND stock>0").bind(day,id).run();
- if(!claim.meta?.changes)return send(env,m.chat.id,"Товар только что закончился.");
- await env.DB.batch([
-  env.DB.prepare("UPDATE users SET points=points-? WHERE telegram_id=? AND points>=?").bind(item.price,uid,item.price),
-  env.DB.prepare("INSERT INTO user_cards(telegram_id,card_id,quantity) VALUES(?,?,1) ON CONFLICT(telegram_id,card_id) DO UPDATE SET quantity=quantity+1").bind(uid,id)
- ]);
+ if(!claim.meta?.changes){await env.DB.prepare("UPDATE users SET points=points+? WHERE telegram_id=?").bind(item.price,uid).run();return send(env,m.chat.id,"Товар только что закончился. Очки возвращены.");}
+ await env.DB.prepare("INSERT INTO user_cards(telegram_id,card_id,quantity) VALUES(?,?,1) ON CONFLICT(telegram_id,card_id) DO UPDATE SET quantity=quantity+1").bind(uid,id).run();
  return send(env,m.chat.id,"Покупка завершена. Карточка добавлена в коллекцию.");
 }
-
-
-
 async function createScheduledEvent(m,env){
  if(!await adminOnly(m,env))return;
  const match=(m.text||"").trim().match(/^\/eventcreate\s+(\d+)\s+([\s\S]+)$/i),minutes=Number(match?.[1]);
@@ -979,21 +967,19 @@ async function limitedPacks(env,chatId){
 async function buyLimitedPack(m,env){
  const id=Number((m.text||"").trim().split(/\s+/)[1]),uid=String(m.from.id);
  if(!Number.isInteger(id))return send(env,m.chat.id,"Формат: /limitedbuy ID");
- const p=await env.DB.prepare("SELECT * FROM limited_packs WHERE id=? AND active=1 AND ends_at>? AND stock>0").bind(id,Math.floor(Date.now()/1000)).first(),u=await env.DB.prepare("SELECT points FROM users WHERE telegram_id=?").bind(uid).first();
+ const p=await env.DB.prepare("SELECT * FROM limited_packs WHERE id=? AND active=1 AND ends_at>? AND stock>0").bind(id,Math.floor(Date.now()/1000)).first();
  if(!p)return send(env,m.chat.id,"Пак закончился или распродан.");
- if((u?.points||0)<p.price)return send(env,m.chat.id,"Недостаточно очков.");
+ const debit=await env.DB.prepare("UPDATE users SET points=points-? WHERE telegram_id=? AND points>=?").bind(p.price,uid,p.price).run();
+ if(!debit.meta?.changes)return send(env,m.chat.id,"Недостаточно очков.");
  const lock=await env.DB.prepare("UPDATE limited_packs SET stock=stock-1 WHERE id=? AND active=1 AND stock>0 AND ends_at>?").bind(id,Math.floor(Date.now()/1000)).run();
- if(!lock.meta?.changes)return send(env,m.chat.id,"Пак только что закончился.");
+ if(!lock.meta?.changes){await env.DB.prepare("UPDATE users SET points=points+? WHERE telegram_id=?").bind(p.price,uid).run();return send(env,m.chat.id,"Пак только что закончился. Очки возвращены.");}
  await env.DB.batch([
-  env.DB.prepare("UPDATE users SET points=points-? WHERE telegram_id=? AND points>=?").bind(p.price,uid,p.price),
   env.DB.prepare("INSERT INTO user_cards(telegram_id,card_id,quantity) VALUES(?,?,1) ON CONFLICT(telegram_id,card_id) DO UPDATE SET quantity=quantity+1").bind(uid,p.card_id),
   env.DB.prepare("UPDATE users SET packs_opened=packs_opened+1 WHERE telegram_id=?").bind(uid)
  ]);
  const card=await env.DB.prepare("SELECT name,rarity FROM cards WHERE id=?").bind(p.card_id).first();
  return send(env,m.chat.id,"Ты открыл лимитированный пак «"+esc(p.title)+"»!\nВыпала карточка: <b>"+esc(card?.name)+"</b> · "+esc(card?.rarity||"Common"));
 }
-
-
 async function transferClan(m,env){
  const p=(m.text||"").trim().split(/\s+/),uid=String(m.from.id),targetName=(p[1]||"").replace(/^@/,"");
  if(!targetName)return send(env,m.chat.id,"Формат: /clantransfer @username");
