@@ -730,7 +730,8 @@ async function cardTradeCallback(q,env){
  if(!t||t.to_user!==uid)return tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"Предложение недоступно."});
  if(action==="reject"){
   const rejected=await env.DB.prepare("UPDATE card_trades SET status='rejected' WHERE id=? AND status='pending' AND to_user=?").bind(id,uid).run();
-  if(rejected.meta?.changes)await tg(env,"sendMessage",{chat_id:t.from_user,text:"Твоё предложение обмена #"+id+" отклонено."});\n  return send(env,q.message.chat.id,rejected.meta?.changes?"Обмен отклонён.":"Предложение уже обработано.");
+  if(rejected.meta?.changes)await tg(env,"sendMessage",{chat_id:t.from_user,text:"Твоё предложение обмена #"+id+" отклонено."});
+  return send(env,q.message.chat.id,rejected.meta?.changes?"Обмен отклонён.":"Предложение уже обработано.");
  }
  if(action!=="accept")return;
  const result=await env.DB.batch([
@@ -744,7 +745,8 @@ async function cardTradeCallback(q,env){
   env.DB.prepare("UPDATE card_trades SET status='completed' WHERE id=? AND status='processing'").bind(id)
  ]);
  if(!result?.[0]?.meta?.changes)return send(env,q.message.chat.id,"Обмен не выполнен: предложение уже обработано или одна из карточек больше недоступна.");
- await tg(env,"sendMessage",{chat_id:t.from_user,text:"Обмен #"+id+" завершён. Карточки переданы обоим игрокам."});\n return send(env,q.message.chat.id,"Обмен завершён. Карточки переданы.");
+ await tg(env,"sendMessage",{chat_id:t.from_user,text:"Обмен #"+id+" завершён. Карточки переданы обоим игрокам."});
+ return send(env,q.message.chat.id,"Обмен завершён. Карточки переданы.");
 }
 async function createAuction(m,env){
  const p=(m.text||"").trim().split(/\s+/),uid=String(m.from.id),card=Number(p[1]),price=Number(p[2]),hours=Number(p[3]||24);
