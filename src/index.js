@@ -877,14 +877,15 @@ async function buyDailyShop(m,env){
  if(!Number.isInteger(id))return send(env,m.chat.id,"Формат: /shopbuy ID_КАРТЫ");
  const item=await env.DB.prepare("SELECT price,stock FROM daily_shop WHERE shop_day=? AND card_id=?").bind(day,id).first();
  if(!item||item.stock<1)return send(env,m.chat.id,"Товар закончился или магазин обновился.");
- const debit=await env.DB.prepare("UPDATE users SET points=points-? WHERE telegram_id=? AND points>=?").bind(item.price,uid,item.price).run();
- if(!debit.meta?.changes)return send(env,m.chat.id,"Недостаточно очков.");
- const claim=await env.DB.prepare("UPDATE daily_shop SET stock=stock-1 WHERE shop_day=? AND card_id=? AND stock>0").bind(day,id).run();
- if(!claim.meta?.changes){await env.DB.prepare("UPDATE users SET points=points+? WHERE telegram_id=?").bind(item.price,uid).run();return send(env,m.chat.id,"Товар только что закончился. Очки возвращены.");}
- await env.DB.prepare("INSERT INTO user_cards(telegram_id,card_id,quantity) VALUES(?,?,1) ON CONFLICT(telegram_id,card_id) DO UPDATE SET quantity=quantity+1").bind(uid,id).run();
+ const bought=await env.DB.batch([
+  env.DB.prepare("UPDATE users SET points=points-? WHERE telegram_id=? AND points>=?").bind(item.price,uid,item.price),
+  env.DB.prepare("UPDATE daily_shop SET stock=stock-1 WHERE shop_day=? AND card_id=? AND stock>0 AND changes()=1").bind(day,id),
+  env.DB.prepare("INSERT INTO user_cards(telegram_id,card_id,quantity) SELECT ?,?,1 WHERE changes()=1 ON CONFLICT(telegram_id,card_id) DO UPDATE SET quantity=quantity+1").bind(uid,id)
+ ]);
+ if(!bought?.[0]?.meta?.changes)return send(env,m.chat.id,"Недостаточно очков.");
+ if(!bought?.[1]?.meta?.changes)return send(env,m.chat.id,"Товар закончился. Очки не списаны.");
  return send(env,m.chat.id,"Покупка завершена. Карточка добавлена в коллекцию.");
-}
-async function createScheduledEvent(m,env){
+}async function createScheduledEvent(m,env){
  if(!await adminOnly(m,env))return;
  const match=(m.text||"").trim().match(/^\/eventcreate\s+(\d+)\s+([\s\S]+)$/i),minutes=Number(match?.[1]);
  if(!match||!Number.isInteger(minutes)||minutes<5||minutes>10080)return send(env,m.chat.id,"Формат: <code>/eventcreate МИНУТЫ НАЗВАНИЕ|ТЕКСТ</code>. От 5 минут до 7 дней.");
@@ -1030,30 +1031,16 @@ async function buyLimitedPack(m,env){
  if(!Number.isInteger(id))return send(env,m.chat.id,"Формат: /limitedbuy ID");
  const p=await env.DB.prepare("SELECT * FROM limited_packs WHERE id=? AND active=1 AND ends_at>? AND stock>0").bind(id,Math.floor(Date.now()/1000)).first();
  if(!p)return send(env,m.chat.id,"Пак закончился или распродан.");
- const debit=await env.DB.prepare("UPDATE users SET points=points-? WHERE telegram_id=? AND points>=?").bind(p.price,uid,p.price).run();
- if(!debit.meta?.changes)return send(env,m.chat.id,"Недостаточно очков.");
- const lock=await env.DB.prepare("UPDATE limited_packs SET stock=stock-1 WHERE id=? AND active=1 AND stock>0 AND ends_at>?").bind(id,Math.floor(Date.now()/1000)).run();
- if(!lock.meta?.changes){await env.DB.prepare("UPDATE users SET points=points+? WHERE telegram_id=?").bind(p.price,uid).run();return send(env,m.chat.id,"Пак только что закончился. Очки возвращены.");}
- await env.DB.batch([
-  env.DB.prepare("INSERT INTO user_cards(telegram_id,card_id,quantity) VALUES(?,?,1) ON CONFLICT(telegram_id,card_id) DO UPDATE SET quantity=quantity+1").bind(uid,p.card_id),
-  env.DB.prepare("UPDATE users SET packs_opened=packs_opened+1 WHERE telegram_id=?").bind(uid)
+ const bought=await env.DB.batch([
+  env.DB.prepare("UPDATE users SET points=points-? WHERE telegram_id=? AND points>=?").bind(p.price,uid,p.price),
+  env.DB.prepare("UPDATE limited_packs SET stock=stock-1 WHERE id=? AND active=1 AND stock>0 AND ends_at>? AND changes()=1").bind(id,Math.floor(Date.now()/1000)),
+  env.DB.prepare("INSERT INTO user_cards(telegram_id,card_id,quantity) SELECT ?,?,1 WHERE changes()=1 ON CONFLICT(telegram_id,card_id) DO UPDATE SET quantity=quantity+1").bind(uid,p.card_id),
+  env.DB.prepare("INSERT INTO season_progress(telegram_id,season,xp) SELECT ?,?,10 WHERE changes()=1 ON CONFLICT(telegram_id,season) DO UPDATE SET xp=xp+10").bind(uid,seasonKey())
  ]);
- const card=await env.DB.prepare("SELECT name,rarity FROM cards WHERE id=?").bind(p.card_id).first();
- return send(env,m.chat.id,"Ты открыл лимитированный пак «"+esc(p.title)+"»!\nВыпала карточка: <b>"+esc(card?.name)+"</b> · "+esc(card?.rarity||"Common"));
-}
-async function transferClan(m,env){
- const p=(m.text||"").trim().split(/\s+/),uid=String(m.from.id),targetName=(p[1]||"").replace(/^@/,"");
- if(!targetName)return send(env,m.chat.id,"Формат: /clantransfer @username");
- const clan=await env.DB.prepare("SELECT g.id FROM clan_groups g WHERE g.leader_id=?").bind(uid).first();
- const target=await env.DB.prepare("SELECT telegram_id FROM users WHERE username=? COLLATE NOCASE").bind(targetName).first();
- if(!clan||!target)return send(env,m.chat.id,"Ты не лидер клана или игрок не найден.");
- const member=await env.DB.prepare("SELECT 1 n FROM clan_members WHERE clan_id=? AND telegram_id=?").bind(clan.id,target.telegram_id).first();
- if(!member)return send(env,m.chat.id,"Новый лидер должен состоять в твоём клане.");
- await env.DB.prepare("UPDATE clan_groups SET leader_id=? WHERE id=? AND leader_id=?").bind(target.telegram_id,clan.id,uid).run();
- return send(env,m.chat.id,"Лидерство клана передано.");
-}
-
-async function stats(env, chatId, uid) {
+ if(!bought?.[0]?.meta?.changes)return send(env,m.chat.id,"Недостаточно очков.");
+ if(!bought?.[1]?.meta?.changes)return send(env,m.chat.id,"Пак закончился. Очки не списаны.");
+ return send(env,m.chat.id,"Лимитированный пак открыт. Карточка добавлена.");
+}async function stats(env, chatId, uid) {
   const u = await env.DB.prepare("SELECT points,packs_opened,last_open_at FROM users WHERE telegram_id=?").bind(uid).first();
   const count = await env.DB.prepare("SELECT COALESCE(SUM(quantity),0) AS n FROM user_cards WHERE telegram_id=?").bind(uid).first();
   const unique = await env.DB.prepare("SELECT COUNT(*) AS n FROM user_cards WHERE telegram_id=?").bind(uid).first();
