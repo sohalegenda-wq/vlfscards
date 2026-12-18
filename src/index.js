@@ -18,6 +18,10 @@ const MENU = {
 };
 
 export default {
+  async scheduled(controller, env, ctx) {
+    const work = runScheduledEvents(env);
+    if (ctx?.waitUntil) ctx.waitUntil(work); else await work;
+  },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname === "/app" || url.pathname === "/api") return new Response("Mini App отключён", { status: 404 });
@@ -169,6 +173,9 @@ async function onMessage(m, env) {
   if (lower.startsWith("/auctionclose ")) return closeAuction(m,env);
   if (lower.startsWith("/evolve ")) return evolveCard(m,env);
   if (lower.startsWith("/recycle ")) return recycleCard(m,env);
+  if (lower.startsWith("/eventcreate ")) return createScheduledEvent(m,env);
+  if (lower === "/events") return listScheduledEvents(m,env);
+  if (lower.startsWith("/eventcancel ")) return cancelScheduledEvent(m,env);
   if (lower === "/history") return tradeHistory(env,chatId,userId);
   if (lower === "/achievements") return achievementsPage(env,chatId,userId);
   if (lower.startsWith("/achievementclaim ")) return claimAchievement(m,env);
@@ -872,6 +879,46 @@ async function buyDailyShop(m,env){
  return send(env,m.chat.id,"Покупка завершена. Карточка добавлена в коллекцию.");
 }
 
+
+
+async function createScheduledEvent(m,env){
+ if(!await adminOnly(m,env))return;
+ const match=(m.text||"").trim().match(/^\/eventcreate\s+(\d+)\s+([\s\S]+)$/i),minutes=Number(match?.[1]);
+ if(!match||!Number.isInteger(minutes)||minutes<5||minutes>10080)return send(env,m.chat.id,"Формат: <code>/eventcreate МИНУТЫ НАЗВАНИЕ|ТЕКСТ</code>. От 5 минут до 7 дней.");
+ const parts=match[2].split("|"),title=parts.shift().trim(),message=parts.join("|").trim();
+ if(!title||!message||title.length>80||message.length>2500)return send(env,m.chat.id,"Нужны название и текст события. Максимум 80 и 2500 символов.");
+ const runAt=Math.floor(Date.now()/1000)+minutes*60;
+ const r=await env.DB.prepare("INSERT INTO scheduled_events(title,message,run_at,created_by,created_at) VALUES(?,?,?,?,?)").bind(title,message,runAt,String(m.from.id),Math.floor(Date.now()/1000)).run();
+ return send(env,m.chat.id,"Событие #"+r.meta.last_row_id+" запланировано на "+new Date(runAt*1000).toLocaleString("ru-RU")+".");
+}
+async function listScheduledEvents(m,env){
+ if(!await adminOnly(m,env))return;
+ const r=await env.DB.prepare("SELECT id,title,run_at,status FROM scheduled_events WHERE status IN ('pending','sent') ORDER BY run_at DESC LIMIT 20").all();
+ return send(env,m.chat.id,"<b>События</b>\n\n"+((r.results||[]).map(x=>"#"+x.id+" · "+esc(x.title)+" · "+new Date(x.run_at*1000).toLocaleString("ru-RU")+" · "+x.status).join("\n")||"Событий нет."));
+}
+async function cancelScheduledEvent(m,env){
+ if(!await adminOnly(m,env))return;
+ const id=Number((m.text||"").trim().split(/\s+/)[1]);
+ if(!Number.isInteger(id))return send(env,m.chat.id,"Формат: /eventcancel ID");
+ const r=await env.DB.prepare("UPDATE scheduled_events SET status='cancelled' WHERE id=? AND status='pending'").bind(id).run();
+ return send(env,m.chat.id,r.meta?.changes?"Событие отменено.":"Ожидающее событие не найдено.");
+}
+async function runScheduledEvents(env){
+ const now=Math.floor(Date.now()/1000),events=await env.DB.prepare("SELECT * FROM scheduled_events WHERE status='pending' AND run_at<=? ORDER BY run_at LIMIT 5").bind(now).all();
+ for(const event of events.results||[]){
+  const lock=await env.DB.prepare("UPDATE scheduled_events SET status='sending' WHERE id=? AND status='pending'").bind(event.id).run();
+  if(!lock.meta?.changes)continue;
+  const chats=await env.DB.prepare("SELECT chat_id FROM bot_chats WHERE active=1 ORDER BY updated_at DESC").all();
+  let delivered=0;
+  for(const chat of chats.results||[]){
+   const result=await tg(env,"sendMessage",{chat_id:chat.chat_id,text:"<b>"+esc(event.title)+"</b>\n\n"+esc(event.message),parse_mode:"HTML"});
+   if(result?.ok)delivered++;
+   else if(result?.error_code===403)await env.DB.prepare("UPDATE bot_chats SET active=0 WHERE chat_id=?").bind(chat.chat_id).run();
+  }
+  await env.DB.prepare("UPDATE scheduled_events SET status='sent' WHERE id=? AND status='sending'").bind(event.id).run();
+  console.log("Scheduled event sent",event.id,"delivered",delivered);
+ }
+}
 
 async function tradeHistory(env,chatId,uid){
  const rows=await env.DB.prepare("SELECT h.card_a,h.card_b,h.completed_at,CASE WHEN h.user_a=? THEN h.user_b ELSE h.user_a END other_id,CASE WHEN h.user_a=? THEN 'out' ELSE 'in' END direction FROM trade_history h WHERE h.user_a=? OR h.user_b=? ORDER BY h.id DESC LIMIT 15").bind(uid,uid,uid,uid).all();
