@@ -485,7 +485,7 @@ async function cupPlay(m,env){
  if(!isAdmin(m.from.id,env))return send(env,m.chat.id,"Нет доступа.");const t=await cupCurrent(env);if(!t||t.status!=="running")return send(env,m.chat.id,"Нет активного турнира.");
  const ms=await env.DB.prepare("SELECT * FROM cup_matches WHERE tournament_id=? AND round=? AND status='scheduled' ORDER BY slot").bind(t.id,t.round).all();if(!ms.results.length)return send(env,m.chat.id,"В этом раунде нет ожидающих матчей.");
  for(const x of ms.results){
-  const [h,a]=await Promise.all([loadTeam(env,x.home_club,x.home_lineup),loadTeam(env,x.away_club,x.away_lineup)]);let result=runMatch(h,a);
+  const [h,a]=await Promise.all([loadTeam(env,x.home_club,x.home_lineup,x.home_user),loadTeam(env,x.away_club,x.away_lineup,x.away_user)]);let result=runMatch(h,a);
   const sc=result.text.match(/<b>[^<]* (\d+):(\d+) [^<]*<\/b>/);let hs=+(sc?.[1]||0),as=+(sc?.[2]||0);
   if(hs===as){if(Math.random()<.5)hs++;else as++;result.text=result.text.replace(/\d+:\d+/,hs+":"+as)+"\n\nПобедитель определён в серии пенальти.";}
   const winner=hs>as?x.home_user:x.away_user;
@@ -1255,10 +1255,10 @@ async function toggleLineupPlayer(env,chatId,uid,cardId){
  await env.DB.prepare("UPDATE pvp_profiles SET lineup_json=?,updated_at=? WHERE telegram_id=?").bind(JSON.stringify(a),Math.floor(Date.now()/1000),uid).run();
  return lineupMenu(env,chatId,uid);
 }
-async function loadTeam(env,club,json){
+async function loadTeam(env,club,json,uid){
  const ids=JSON.parse(json||"[]");if(ids.length<7)throw Error("Нужно минимум 7 игроков.");
- const r=await env.DB.prepare("SELECT id,name,position,rating FROM cards WHERE id IN ("+ids.map(()=>"?").join(",")+")").bind(...ids).all();
- const map=new Map(r.results.map(x=>[x.id,x])),players=ids.map(id=>map.get(id)).filter(Boolean);
+ const r=await env.DB.prepare("SELECT c.id,c.name,c.position,c.rating,COALESCE(u.level,1) level FROM cards c LEFT JOIN card_upgrades u ON u.card_id=c.id AND u.telegram_id=? WHERE c.id IN ("+ids.map(()=>"?").join(",")+")").bind(String(uid||""),...ids).all();
+ const map=new Map(r.results.map(x=>[x.id,{...x,rating:(x.rating||50)+Math.max(0,(x.level||1)-1)*2}])),players=ids.map(id=>map.get(id)).filter(Boolean);
  if(players.length<7)throw Error("Состав неполный.");
  return {club,players,avg:Math.round(players.reduce((s,x)=>s+(x.rating||50),0)/players.length)};
 }
