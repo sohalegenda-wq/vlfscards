@@ -730,13 +730,14 @@ async function cardTradeCallback(q,env){
  }
  if(action!=="accept")return;
  const result=await env.DB.batch([
-  env.DB.prepare("UPDATE card_trades SET status='completed' WHERE id=? AND status='pending' AND to_user=? AND EXISTS(SELECT 1 FROM user_cards WHERE telegram_id=? AND card_id=? AND quantity>0) AND EXISTS(SELECT 1 FROM user_cards WHERE telegram_id=? AND card_id=? AND quantity>0)").bind(id,uid,t.from_user,t.offer_card,t.to_user,t.want_card),
-  env.DB.prepare("UPDATE user_cards SET quantity=quantity-1 WHERE telegram_id=? AND card_id=? AND quantity>0").bind(t.from_user,t.offer_card),
-  env.DB.prepare("UPDATE user_cards SET quantity=quantity-1 WHERE telegram_id=? AND card_id=? AND quantity>0").bind(t.to_user,t.want_card),
-  env.DB.prepare("DELETE FROM user_cards WHERE telegram_id IN (?,?) AND quantity<=0").bind(t.from_user,t.to_user),
-  env.DB.prepare("INSERT INTO user_cards(telegram_id,card_id,quantity) VALUES(?,?,1) ON CONFLICT(telegram_id,card_id) DO UPDATE SET quantity=quantity+1").bind(t.from_user,t.want_card),
-  env.DB.prepare("INSERT INTO user_cards(telegram_id,card_id,quantity) VALUES(?,?,1) ON CONFLICT(telegram_id,card_id) DO UPDATE SET quantity=quantity+1").bind(t.to_user,t.offer_card),
-  env.DB.prepare("INSERT INTO trade_history(user_a,user_b,card_a,card_b,completed_at) VALUES(?,?,?,?,?)").bind(t.from_user,t.to_user,t.offer_card,t.want_card,Math.floor(Date.now()/1000))
+  env.DB.prepare("UPDATE card_trades SET status='processing' WHERE id=? AND status='pending' AND to_user=? AND EXISTS(SELECT 1 FROM user_cards WHERE telegram_id=? AND card_id=? AND quantity>0) AND EXISTS(SELECT 1 FROM user_cards WHERE telegram_id=? AND card_id=? AND quantity>0)").bind(id,uid,t.from_user,t.offer_card,t.to_user,t.want_card),
+  env.DB.prepare("UPDATE user_cards SET quantity=quantity-1 WHERE telegram_id=? AND card_id=? AND quantity>0 AND EXISTS(SELECT 1 FROM card_trades WHERE id=? AND status='processing')").bind(t.from_user,t.offer_card,id),
+  env.DB.prepare("UPDATE user_cards SET quantity=quantity-1 WHERE telegram_id=? AND card_id=? AND quantity>0 AND EXISTS(SELECT 1 FROM card_trades WHERE id=? AND status='processing')").bind(t.to_user,t.want_card,id),
+  env.DB.prepare("DELETE FROM user_cards WHERE telegram_id IN (?,?) AND quantity<=0 AND EXISTS(SELECT 1 FROM card_trades WHERE id=? AND status='processing')").bind(t.from_user,t.to_user,id),
+  env.DB.prepare("INSERT INTO user_cards(telegram_id,card_id,quantity) SELECT ?,?,1 WHERE EXISTS(SELECT 1 FROM card_trades WHERE id=? AND status='processing') ON CONFLICT(telegram_id,card_id) DO UPDATE SET quantity=quantity+1").bind(t.from_user,t.want_card,id),
+  env.DB.prepare("INSERT INTO user_cards(telegram_id,card_id,quantity) SELECT ?,?,1 WHERE EXISTS(SELECT 1 FROM card_trades WHERE id=? AND status='processing') ON CONFLICT(telegram_id,card_id) DO UPDATE SET quantity=quantity+1").bind(t.to_user,t.offer_card,id),
+  env.DB.prepare("INSERT INTO trade_history(user_a,user_b,card_a,card_b,completed_at) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM card_trades WHERE id=? AND status='processing')").bind(t.from_user,t.to_user,t.offer_card,t.want_card,Math.floor(Date.now()/1000),id),
+  env.DB.prepare("UPDATE card_trades SET status='completed' WHERE id=? AND status='processing'").bind(id)
  ]);
  if(!result?.[0]?.meta?.changes)return send(env,q.message.chat.id,"Обмен не выполнен: предложение уже обработано или одна из карточек больше недоступна.");
  return send(env,q.message.chat.id,"Обмен завершён. Карточки переданы.");
