@@ -13,6 +13,8 @@ const MENU = {
     [{ text: "Аукцион" }, { text: "Клан" }],
     [{ text: "Ежедневная награда" }, { text: "Сезон" }, { text: "Магазин дня" }],
     [{ text: "Лимитированные паки" }, { text: "Достижения" }],
+    [{ text: "Обмены" }, { text: "Топ коллекционеров" }],
+    [{ text: "События" }, { text: "История" }],
     [{ text: "Оставить заявку" }]
   ],
   resize_keyboard: true
@@ -198,7 +200,10 @@ async function onMessage(m, env) {
   
   if (lower === "/limited" || lower === "лимитированные паки") return limitedPacks(env,chatId);
   if (lower.startsWith("/limitedbuy ")) return buyLimitedPack(m,env);
-  if (lower === "/trades" || lower === "история обменов") return showTradeHistory(env,chatId,userId);
+  if (lower === "/trades" || lower === "история обменов" || lower === "обмены") return showTradeHistory(env,chatId,userId);
+  if (lower === "/topcards" || lower === "топ коллекционеров") return topCollectors(env,chatId);
+  if (lower === "/events" || lower === "события") return listScheduledEvents(m,env);
+  if (lower === "/history" || lower === "история") return showTradeHistory(env,chatId,userId);
   if (lower === "/premium") return premiumPage(env,chatId,userId);
   if (lower.startsWith("/cardadd ")) return addCustomCard(m,env);
   if (lower.startsWith("/premiumgrant ")) return premiumGrant(m,env);
@@ -716,21 +721,24 @@ async function createCardTrade(m,env){
  return send(env,m.chat.id,"Предложение отправлено @"+esc(username)+".");
 }
 async function cardTradeCallback(q,env){
- const [,action,idText]=(q.data||"").split(":"),id=Number(idText),uid=String(q.from.id),t=await env.DB.prepare("SELECT * FROM card_trades WHERE id=? AND status='pending'").bind(id).first();
+ const [,action,idText]=(q.data||"").split(":"),id=Number(idText),uid=String(q.from.id);
+ const t=await env.DB.prepare("SELECT * FROM card_trades WHERE id=? AND status='pending'").bind(id).first();
  if(!t||t.to_user!==uid)return tg(env,"answerCallbackQuery",{callback_query_id:q.id,text:"Предложение недоступно."});
- if(action==="reject"){await env.DB.prepare("UPDATE card_trades SET status='rejected' WHERE id=? AND status='pending'").bind(id).run();return send(env,q.message.chat.id,"Обмен отклонён.");}
- const [a,b]=await Promise.all([env.DB.prepare("SELECT quantity FROM user_cards WHERE telegram_id=? AND card_id=?").bind(t.from_user,t.offer_card).first(),env.DB.prepare("SELECT quantity FROM user_cards WHERE telegram_id=? AND card_id=?").bind(t.to_user,t.want_card).first()]);
- if(!a?.quantity||!b?.quantity)return send(env,q.message.chat.id,"Обмен отменён: одна из карточек больше не принадлежит владельцу.");
- const claimed=await env.DB.prepare("UPDATE card_trades SET status='completed' WHERE id=? AND status='pending'").bind(id).run();
- if(!claimed.meta?.changes)return send(env,q.message.chat.id,"Обмен уже обработан.");
- await env.DB.batch([
-  env.DB.prepare("UPDATE user_cards SET quantity=quantity-1 WHERE telegram_id=? AND card_id=?").bind(t.from_user,t.offer_card),
-  env.DB.prepare("UPDATE user_cards SET quantity=quantity-1 WHERE telegram_id=? AND card_id=?").bind(t.to_user,t.want_card),
+ if(action==="reject"){
+  const rejected=await env.DB.prepare("UPDATE card_trades SET status='rejected' WHERE id=? AND status='pending' AND to_user=?").bind(id,uid).run();
+  return send(env,q.message.chat.id,rejected.meta?.changes?"Обмен отклонён.":"Предложение уже обработано.");
+ }
+ if(action!=="accept")return;
+ const result=await env.DB.batch([
+  env.DB.prepare("UPDATE card_trades SET status='completed' WHERE id=? AND status='pending' AND to_user=? AND EXISTS(SELECT 1 FROM user_cards WHERE telegram_id=? AND card_id=? AND quantity>0) AND EXISTS(SELECT 1 FROM user_cards WHERE telegram_id=? AND card_id=? AND quantity>0)").bind(id,uid,t.from_user,t.offer_card,t.to_user,t.want_card),
+  env.DB.prepare("UPDATE user_cards SET quantity=quantity-1 WHERE telegram_id=? AND card_id=? AND quantity>0").bind(t.from_user,t.offer_card),
+  env.DB.prepare("UPDATE user_cards SET quantity=quantity-1 WHERE telegram_id=? AND card_id=? AND quantity>0").bind(t.to_user,t.want_card),
+  env.DB.prepare("DELETE FROM user_cards WHERE telegram_id IN (?,?) AND quantity<=0").bind(t.from_user,t.to_user),
   env.DB.prepare("INSERT INTO user_cards(telegram_id,card_id,quantity) VALUES(?,?,1) ON CONFLICT(telegram_id,card_id) DO UPDATE SET quantity=quantity+1").bind(t.from_user,t.want_card),
   env.DB.prepare("INSERT INTO user_cards(telegram_id,card_id,quantity) VALUES(?,?,1) ON CONFLICT(telegram_id,card_id) DO UPDATE SET quantity=quantity+1").bind(t.to_user,t.offer_card),
-  env.DB.prepare("DELETE FROM user_cards WHERE telegram_id IN (?,?) AND quantity<=0").bind(t.from_user,t.to_user),
   env.DB.prepare("INSERT INTO trade_history(user_a,user_b,card_a,card_b,completed_at) VALUES(?,?,?,?,?)").bind(t.from_user,t.to_user,t.offer_card,t.want_card,Math.floor(Date.now()/1000))
  ]);
+ if(!result?.[0]?.meta?.changes)return send(env,q.message.chat.id,"Обмен не выполнен: предложение уже обработано или одна из карточек больше недоступна.");
  return send(env,q.message.chat.id,"Обмен завершён. Карточки переданы.");
 }
 async function createAuction(m,env){
