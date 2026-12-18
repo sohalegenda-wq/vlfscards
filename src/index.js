@@ -22,7 +22,7 @@ const MENU = {
 
 export default {
   async scheduled(controller, env, ctx) {
-    const work = runScheduledEvents(env);
+    const work = Promise.all([runScheduledEvents(env), runExpiredAuctions(env)]);
     if (ctx?.waitUntil) ctx.waitUntil(work); else await work;
   },
   async fetch(request, env, ctx) {
@@ -902,17 +902,47 @@ async function createScheduledEvent(m,env){
  return send(env,m.chat.id,"Событие #"+r.meta.last_row_id+" запланировано на "+new Date(runAt*1000).toLocaleString("ru-RU")+".");
 }
 async function listScheduledEvents(m,env){
- if(!await adminOnly(m,env))return;
- const r=await env.DB.prepare("SELECT id,title,run_at,status FROM scheduled_events WHERE status IN ('pending','sent') ORDER BY run_at DESC LIMIT 20").all();
- return send(env,m.chat.id,"<b>События</b>\n\n"+((r.results||[]).map(x=>"#"+x.id+" · "+esc(x.title)+" · "+new Date(x.run_at*1000).toLocaleString("ru-RU")+" · "+x.status).join("\n")||"Событий нет."));
-}
-async function cancelScheduledEvent(m,env){
+ const r=await env.DB.prepare("SELECT id,title,run_at,status FROM scheduled_events WHERE status='pending' AND run_at>? ORDER BY run_at LIMIT 20").bind(Math.floor(Date.now()/1000)).all();
+ return send(env,m.chat.id,"<b>Предстоящие события</b>\n\n"+((r.results||[]).map(x=>"#"+x.id+" · "+esc(x.title)+" · "+new Date(x.run_at*1000).toLocaleString("ru-RU")).join("\n")||"Пока нет запланированных событий."));
+}async function cancelScheduledEvent(m,env){
  if(!await adminOnly(m,env))return;
  const id=Number((m.text||"").trim().split(/\s+/)[1]);
  if(!Number.isInteger(id))return send(env,m.chat.id,"Формат: /eventcancel ID");
  const r=await env.DB.prepare("UPDATE scheduled_events SET status='cancelled' WHERE id=? AND status='pending'").bind(id).run();
  return send(env,m.chat.id,r.meta?.changes?"Событие отменено.":"Ожидающее событие не найдено.");
 }
+
+async function runExpiredAuctions(env){
+ const now=Math.floor(Date.now()/1000);
+ const expired=await env.DB.prepare("SELECT * FROM card_auctions WHERE status='active' AND ends_at<=? ORDER BY ends_at LIMIT 20").bind(now).all();
+ for(const a of expired.results||[]){
+  let result;
+  if(a.highest_bidder){
+   result=await env.DB.batch([
+    env.DB.prepare("UPDATE card_auctions SET status='settling' WHERE id=? AND status='active' AND ends_at<=?").bind(a.id,now),
+    env.DB.prepare("UPDATE users SET points=points+? WHERE telegram_id=? AND EXISTS(SELECT 1 FROM card_auctions WHERE id=? AND status='settling')").bind(a.current_price,a.seller_id,a.id),
+    env.DB.prepare("INSERT INTO user_cards(telegram_id,card_id,quantity) SELECT ?,?,1 WHERE EXISTS(SELECT 1 FROM card_auctions WHERE id=? AND status='settling') ON CONFLICT(telegram_id,card_id) DO UPDATE SET quantity=quantity+1").bind(a.highest_bidder,a.card_id,a.id),
+    env.DB.prepare("UPDATE card_auctions SET status='closed' WHERE id=? AND status='settling'").bind(a.id)
+   ]);
+  }else{
+   result=await env.DB.batch([
+    env.DB.prepare("UPDATE card_auctions SET status='settling' WHERE id=? AND status='active' AND ends_at<=?").bind(a.id,now),
+    env.DB.prepare("INSERT INTO user_cards(telegram_id,card_id,quantity) SELECT ?,?,1 WHERE EXISTS(SELECT 1 FROM card_auctions WHERE id=? AND status='settling') ON CONFLICT(telegram_id,card_id) DO UPDATE SET quantity=quantity+1").bind(a.seller_id,a.card_id,a.id),
+    env.DB.prepare("UPDATE card_auctions SET status='closed' WHERE id=? AND status='settling'").bind(a.id)
+   ]);
+  }
+  if(!result?.[0]?.meta?.changes)continue;
+  const card=await env.DB.prepare("SELECT name FROM cards WHERE id=?").bind(a.card_id).first();
+  if(a.highest_bidder){
+   await tg(env,"sendMessage",{chat_id:a.highest_bidder,text:"Аукцион #"+a.id+" завершён. Ты выиграл карточку "+(card?.name||("#"+a.card_id))+" за "+a.current_price+" очков."});
+   await tg(env,"sendMessage",{chat_id:a.seller_id,text:"Аукцион #"+a.id+" завершён. Карточка продана за "+a.current_price+" очков."});
+  }else{
+   await tg(env,"sendMessage",{chat_id:a.seller_id,text:"Аукцион #"+a.id+" завершён без ставок. Карточка возвращена."});
+  }
+ }
+ await env.DB.prepare("UPDATE card_trades SET status='expired' WHERE status='pending' AND created_at<?").bind(now-86400).run();
+}
+
 async function runScheduledEvents(env){
  const now=Math.floor(Date.now()/1000),events=await env.DB.prepare("SELECT * FROM scheduled_events WHERE status='pending' AND run_at<=? ORDER BY run_at LIMIT 5").bind(now).all();
  for(const event of events.results||[]){
